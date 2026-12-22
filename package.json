@@ -1,0 +1,7 @@
+{
+  "name": "kubeui",
+  "productName": "KubeUI",
+  "version": "0.1.0",
+  "private": true,
+  "main": "src/main.cjs"
+}

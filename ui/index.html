@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KubeUI</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<aside>
+  <div class="brand"><img src="logo.svg" width="34" alt="">KubeUI</div>
+  <div class="group"><span data-en="Cluster">集群</span><span id="source"></span></div>
+  <button id="context" class="select" aria-haspopup="listbox"><i class="dot"></i><b id="contextName">选择集群</b><i data-icon="down"></i></button>
+  <div id="notice" hidden role="status"></div>
+  <dl id="identity">
+    <dt>Cluster</dt><dd id="cluster">—</dd>
+    <dt>User</dt><dd id="user">—</dd>
+    <dt>API</dt><dd id="server">—</dd>
+    <dt>KubeUI</dt><dd id="appVersion">—</dd>
+    <dt>K8s</dt><dd id="serverVersion">—</dd>
+  </dl>
+  <div class="group"><span data-en="Resources">资源</span></div>
+  <nav>
+    <button data-kind="pods" class="active"><i data-icon="cube"></i>Pods</button>
+    <button data-kind="namespaces"><i data-icon="layers"></i><span data-en="Namespaces">命名空间</span></button>
+    <button data-kind="nodes"><i data-icon="server"></i><span data-en="Nodes">节点</span></button>
+  </nav>
+  <footer>
+    <label class="select locale">
+      <i data-icon="globe"></i>
+      <select id="language" aria-label="界面语言" data-en-aria="Language">
+        <option value="zh-CN" lang="zh-CN">简体中文</option>
+        <option value="en" lang="en">English</option>
+      </select>
+      <i data-icon="down"></i>
+    </label>
+    <div class="readonly"><i data-icon="shield"></i><span data-en="Read-only">只读模式</span></div>
+  </footer>
+</aside>
+<main>
+  <section id="resources">
+    <header>
+      <div id="nodePath" hidden>
+        <button id="backNodes" class="plain" title="返回节点列表" data-en-title="Back to nodes"><i data-icon="right"></i><span data-en="Nodes">节点</span></button>
+        <span id="nodeName"></span><i data-icon="right"></i>
+      </div>
+      <h1>Pods</h1><span id="count"></span><div class="spacer"></div>
+      <div class="refresh-group">
+        <button id="refresh" aria-label="刷新" data-en-aria="Refresh" title="刷新资源和集群配置" data-en-title="Refresh resources and cluster configuration"><i data-icon="refresh"></i></button>
+        <label class="select"><select id="interval" aria-label="自动刷新间隔" data-en-aria="Auto-refresh interval">
+        <option value="0" data-en="Manual refresh">手动刷新</option><option value="5" data-en="Auto-refresh 5s">自动刷新 5s</option><option value="15" selected data-en="Auto-refresh 15s">自动刷新 15s</option><option value="30" data-en="Auto-refresh 30s">自动刷新 30s</option><option value="60" data-en="Auto-refresh 1m">自动刷新 1m</option>
+        </select><i data-icon="down"></i></label>
+      </div>
+    </header>
+    <div class="tools">
+      <button id="namespace" class="select" aria-haspopup="listbox"><span data-en="Namespace">命名空间</span><b id="nsName">default</b><i data-icon="down"></i></button>
+      <label class="search"><i data-icon="search"></i><input type="search" id="search" placeholder="搜索名称、IP 或节点" aria-label="搜索资源" data-en-aria="Search resources" autocomplete="off" spellcheck="false"></label>
+      <label id="excludeBox" class="search" title="隐藏名称中包含任一关键词的 Pod，多个词用逗号或空格分隔" data-en-title="Hide pods with any of these terms in their names. Separate terms with commas or spaces.">
+        <span data-en="Exclude">不包含</span>
+        <input type="search" id="exclude" placeholder="如 canary, test" data-en-placeholder="canary, test" aria-label="Pod 名称不包含" data-en-aria="Exclude pod names containing" autocomplete="off" spellcheck="false">
+      </label>
+      <label class="select statuses"><select id="status" aria-label="按状态筛选" data-en-aria="Filter by status"><option value="">全部状态</option></select><i data-icon="down"></i></label>
+    </div>
+    <div id="grid" tabindex="0" role="region" aria-label="资源列表" data-en-aria="Resource list">
+      <table><colgroup></colgroup><thead></thead><tbody></tbody></table>
+      <div id="empty" hidden></div>
+    </div>
+  </section>
+  <section id="dock" hidden>
+    <div id="grip" role="separator" aria-label="拖动调整日志高度" data-en-aria="Resize log panel" title="拖动调整高度，双击展开" data-en-title="Drag to resize or double-click to expand" tabindex="0"><span></span></div>
+    <section id="terminal" aria-label="容器日志" data-en-aria="Container logs">
+      <div class="bar">
+        <h2><i data-icon="logs"></i><span data-en="Logs">日志</span></h2>
+        <div class="log-source"><span id="logNamespace"></span><span class="slash">/</span><strong id="podTitle"></strong></div>
+        <span id="live" role="status"><i class="dot"></i><span id="logState"></span></span>
+        <button id="pause"><i data-icon="pause"></i>暂停</button>
+        <button id="copyLogs" class="plain" title="复制筛选后的原始日志" data-en-title="Copy filtered logs with timestamps" aria-label="复制日志" data-en-aria="Copy logs"><i data-icon="copy"></i></button>
+        <button id="expand" class="plain" title="展开日志" data-en-title="Expand logs" aria-label="展开日志" data-en-aria="Expand logs"><i data-icon="expand"></i></button>
+        <button id="closeLog" class="plain" title="关闭日志" data-en-title="Close logs" aria-label="关闭日志" data-en-aria="Close logs"><i data-icon="close"></i></button>
+      </div>
+      <div class="log-tools">
+        <label class="select container"><i data-icon="cube"></i><select id="container" aria-label="容器" data-en-aria="Container"></select><i data-icon="down"></i></label>
+        <label class="select"><select id="tail" aria-label="日志行数" data-en-aria="Log lines">
+          <option value="100" data-en="Last 100 lines">最近 100 行</option><option value="500" selected data-en="Last 500 lines">最近 500 行</option><option value="1000" data-en="Last 1000 lines">最近 1000 行</option><option value="2000" data-en="Last 2000 lines">最近 2000 行</option>
+        </select><i data-icon="down"></i></label>
+        <label class="search"><i data-icon="search"></i><input id="find" type="search" placeholder="搜索日志" data-en-placeholder="Search logs" aria-label="搜索日志" data-en-aria="Search logs" autocomplete="off" spellcheck="false"><span id="matches"></span></label>
+        <div class="log-options">
+          <label id="prior" title="查看上一次已退出的容器日志" data-en-title="Show logs from the previous container instance"><input type="checkbox" id="previous" aria-label="上次运行" data-en-aria="Previous instance"><i data-icon="history"></i><span data-en="Previous">上次运行</span></label>
+          <button id="timestamps" aria-pressed="true" aria-label="时间戳" data-en-aria="Timestamps" title="显示或隐藏 Kubernetes 时间戳" data-en-title="Show or hide Kubernetes timestamps"><i data-icon="clock"></i><span data-en="Timestamps">时间戳</span></button>
+          <button id="wrap" aria-pressed="false" aria-label="自动换行" data-en-aria="Wrap lines" title="长日志自动换行" data-en-title="Wrap long log lines"><i data-icon="wrap"></i><span data-en="Wrap lines">自动换行</span></button>
+          <button id="darkLogs" aria-pressed="false" aria-label="深色日志" data-en-aria="Dark logs" title="切换到深色日志" data-en-title="Switch to dark logs"><i data-icon="moon"></i><span data-en="Dark">深色</span></button>
+        </div>
+      </div>
+      <div id="note" hidden></div>
+      <div id="viewport" tabindex="0" aria-label="日志内容" data-en-aria="Log output"><div id="lines"></div></div>
+    </section>
+  </section>
+</main>
+<div id="picker" popover>
+  <div id="providers"><button id="local"><span data-en="Current configuration">当前配置</span></button><button id="kubie">kubie ctx</button></div>
+  <label class="search"><i data-icon="search"></i><input id="pickerSearch" type="search" aria-label="搜索可选项" data-en-aria="Search options" autocomplete="off" spellcheck="false"></label>
+  <div id="options" role="listbox"></div>
+  <div id="files"><button id="chooseConfig"><i data-icon="folder"></i><span data-en="Open local kubeconfig…">打开本地 kubeconfig…</span></button><button id="resetConfig"><span data-en="Restore startup configuration">恢复启动配置</span></button></div>
+</div>
+<dialog id="details">
+  <header><h2><span data-en="Resource details">资源详情</span></h2><div class="spacer"></div><button id="dismiss" class="plain" aria-label="关闭详情" data-en-aria="Close details"><i data-icon="close"></i></button></header>
+  <div id="facts"></div>
+</dialog>
+<div id="toast" role="status" hidden></div>
+</body>
+</html>
