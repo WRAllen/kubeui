@@ -1,6 +1,6 @@
 import { $, el, icon, toast, searchTerm } from './common.js'
 import { applyLanguage, onLanguageChange, t, translateError } from './i18n.js'
-import { resetTable, display, tablePosition } from './resources.js'
+import { resetTable, display, tablePosition, setMetrics } from './resources.js'
 import { closeLogs } from './logs.js'
 
 const kube = window.kube
@@ -55,6 +55,17 @@ function later() {
   if (identity && delay && !blocked && !switching) poll = setTimeout(load,delay * 1000)
 }
 $('interval').onchange = later
+
+async function loadMetrics(snapshot, token) {
+  try {
+    const metrics = await kube.metrics({
+      context: snapshot.context, kind: snapshot.kind, namespace: snapshot.namespace
+    })
+    if (token === epoch) setMetrics(metrics)
+  } catch (err) {
+    if (token === epoch) setMetrics(null, err.message)
+  }
+}
 
 function stopView() {
   epoch++
@@ -159,6 +170,7 @@ async function load() {
     if (state.kind === 'namespaces') spaces = data.map(row => row.name)
     connection('connected')
     display(data)
+    if (snapshot.kind !== 'namespaces') loadMetrics(snapshot, token)
   } catch (err) {
     if (token !== epoch) return
     closeLogs()

@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const childProcess = require('node:child_process');
-const { createKube } = require('../src/kube.cjs');
+const { createKube, parseTopPods, parseTopNodes } = require('../src/kube.cjs');
 const { createDemo } = require('../src/demo.cjs');
 
 const context = 'lab (east)/dev@demo';
@@ -16,7 +16,7 @@ function fixture(t, ...responses) {
     calls.push({ file, args, options });
     const data = responses.shift();
     if (data instanceof Error) cb(data, '', data.message);
-    else cb(null, JSON.stringify(data), '');
+    else cb(null, typeof data === 'string' ? data : JSON.stringify(data), '');
   });
   t.mock.method(childProcess, 'spawn', (file, args, options) => {
     const child = { file, args, options };
@@ -58,7 +58,7 @@ test('re-reads the inherited session and pins queries without rewriting the cont
     assert.equal(options.shell, false);
     assert.ok(options.timeout > 0 && Number.isFinite(options.maxBuffer));
     assert.match(args.at(-1), /^--output=go-template=/);
-    assert.doesNotMatch(args.join(' '), /--raw|\.users|\.env|\.annotations|\.message/);
+    assert.doesNotMatch(args.join(' '), /--raw|\.users|\.env|\.annotations|\.command|\.args\b/);
   }
 });
 
@@ -227,4 +227,152 @@ test('never forwards kubectl diagnostic payloads and preserves cancellation', as
   await assert.rejects(kube.list({ kind: 'nodes', context }), /权限/);
   await assert.rejects(kube.config(), err => !err.message.includes('sensitive'));
   await assert.rejects(kube.config(), { name: 'AbortError' });
+});
+
+test('projects pod conditions, container resources, state messages and last state', async t => {
+  const pod = {
+    uid: 'pod-uid-1', name: 'web', namespace: 'blue', labels: { tier: 'web' }, phase: 'Running',
+    owners: [], init: [], ephemeral: [],
+    app: [{
+      name: 'app', image: 'web:1',
+      requests: { cpu: '100m', memory: '64Mi' }, limits: { cpu: '500m', memory: '128Mi' },
+    }],
+    initStates: [], ephemeralStates: [],
+    appStates: [{
+      name: 'app', ready: false, started: false, restarts: 4, running: false,
+      waiting: 'CrashLoopBackOff', waitingMessage: 'back-off 5m0s',
+      terminated: false, reason: '', message: '', exit: 0, signal: 0, startedAt: '', finishedAt: '',
+      lastState: {
+        running: false, waiting: '', waitingMessage: '', terminated: true,
+        reason: 'OOMKilled', message: 'out of memory', exit: 137, signal: 9,
+        finishedAt: '2026-01-01T00:00:00Z',
+      },
+    }],
+    conditions: [{
+      type: 'Ready', status: 'False', reason: 'ContainersNotReady',
+      message: 'containers with unready status: [app]', lastTransitionTime: '2026-01-01T00:00:00Z',
+    }],
+  };
+  const { kube } = fixture(t, [pod]);
+  const [row] = await kube.list({ kind: 'pods', context, namespace: 'blue' });
+  assert.equal(row.uid, 'pod-uid-1');
+  assert.deepEqual(row.conditions, pod.conditions);
+  assert.equal(row.status, 'CrashLoopBackOff');
+  const container = row.containers[0];
+  assert.deepEqual(container.requests, { cpu: '100m', memory: '64Mi' });
+  assert.deepEqual(container.limits, { cpu: '500m', memory: '128Mi' });
+  assert.equal(container.restartPolicy, '');
+  assert.equal(container.status.waitingMessage, 'back-off 5m0s');
+  assert.equal(container.status.lastState.terminated, true);
+  assert.equal(container.status.lastState.reason, 'OOMKilled');
+  assert.equal(container.status.lastState.message, 'out of memory');
+  assert.equal(container.status.lastState.exit, 137);
+  assert.equal(container.status.lastState.signal, 9);
+});
+
+test('reads pod events by UID, normalizes counts and sorts newest first', async t => {
+  const old = {
+    type: 'Normal', reason: 'Scheduled', message: 'assigned', count: 1,
+    first: '2026-01-01T00:00:00Z', last: '2026-01-01T00:00:00Z',
+    eventTime: '', seriesLast: '', name: 'ev-scheduled',
+  };
+  const recent = {
+    type: 'Warning', reason: 'BackOff', message: 'restarting failed container', count: '3',
+    first: '2026-01-01T00:00:00Z', last: '', eventTime: '',
+    seriesLast: '2026-01-01T01:00:00Z', name: 'ev-backoff',
+  };
+  const { kube, calls } = fixture(t, [old, recent]);
+  const signal = new AbortController().signal;
+  const events = await kube.events({ context, namespace: 'payments', uid: 'abc-123', signal });
+  assert.deepEqual(events.map(event => event.reason), ['BackOff', 'Scheduled']);
+  assert.equal(events[0].count, 3);
+  assert.equal(calls.length, 1);
+  const [{ file, args, options }] = calls;
+  assert.equal(file, 'kubectl');
+  assert.deepEqual(args.slice(0, 2), ['get', 'events']);
+  assert.ok(args.includes('--context=' + context));
+  assert.ok(args.includes('--namespace=payments'));
+  assert.ok(args.includes('--field-selector=involvedObject.uid=abc-123'));
+  assert.match(args.at(-1), /^--output=go-template=/);
+  assert.doesNotMatch(args.join(' '), /\.users|\.env\b|\.annotations|\.command/);
+  assert.equal(options.signal, signal);
+  assert.equal(options.shell, false);
+  for (const uid of ['', 'a b', 'a/b', 'x'.repeat(129), null, undefined]) {
+    await assert.rejects(kube.events({ context, namespace: 'payments', uid }), /Pod 标识无效/);
+  }
+  await assert.rejects(kube.events({ context, namespace: 'bad name', uid: 'abc-123' }), /命名空间名称无效/);
+  assert.equal(calls.length, 1);
+});
+
+test('parses kubectl top pod containers and node usage', () => {
+  const pods = parseTopPods([
+    'NAMESPACE   POD      NAME     CPU(cores)   MEMORY(bytes)',
+    'blue        web-0    app      3m           12Mi',
+    'blue        web-0    sidecar  1m           4Mi',
+    'blue        other    app      0m           1Mi',
+  ].join('\n'), '*');
+  assert.equal(pods.length, 2);
+  const web = pods.find(pod => pod.name === 'web-0');
+  assert.deepEqual([web.namespace, web.cpu, web.cpuMilli, web.memory, web.memoryBytes],
+    ['blue', '4m', 4, '16Mi', 16 * 1024 * 1024]);
+  assert.deepEqual(web.containers.map(container => container.name), ['app', 'sidecar']);
+  assert.equal(web.containers[0].memory, '12Mi');
+  assert.equal(parseTopPods('POD NAME CPU(cores) MEMORY(bytes)\napp app 2m 8Mi', 'payments')[0].namespace,
+    'payments');
+  const legacy = parseTopPods('NAME CONTAINER CPU(cores) MEMORY(bytes)\napp app 2m 8Mi\napp sidecar 1m 2Mi',
+    'payments');
+  assert.equal(legacy[0].cpu, '3m');
+  assert.equal(legacy[0].containers.length, 2);
+  const nodes = parseTopNodes('NAME CPU(cores) CPU% MEMORY(bytes) MEMORY%\nnode-1 120m 4% 512Mi 2%\n');
+  assert.deepEqual(nodes, [{
+    name: 'node-1', cpu: '120m', memory: '512Mi', cpuMilli: 120,
+    memoryBytes: 512 * 1024 * 1024, cpuPercent: 4, memoryPercent: 2,
+  }]);
+});
+
+test('reads metrics for pods and nodes and validates targets', async t => {
+  const podText = 'NAMESPACE POD NAME CPU(cores) MEMORY(bytes)\nblue web-0 app 3m 12Mi\n';
+  const allNamespaces = 'NAMESPACE POD NAME CPU(cores) MEMORY(bytes)\nblue web-0 app 3m 12Mi\ngreen api app 1m 8Mi\n';
+  const nodeText = 'NAME CPU(cores) CPU% MEMORY(bytes) MEMORY%\nnode-1 120m 4% 512Mi 2%\n';
+  const { kube, calls } = fixture(t, podText, allNamespaces, nodeText,
+    new Error('error: Metrics API not available'));
+  const pods = await kube.metrics({ context, kind: 'pods', namespace: 'payments' });
+  assert.equal(pods.pods[0].name, 'web-0');
+  assert.deepEqual(calls[0].args, ['top', 'pods', '--containers', '--context=' + context,
+    '--namespace=payments']);
+  assert.equal(calls[0].options.shell, false);
+  assert.ok(calls[0].options.timeout > 0);
+  const all = await kube.metrics({ context, kind: 'pods', namespace: '*' });
+  assert.deepEqual(all.pods.map(pod => pod.namespace), ['blue', 'green']);
+  assert.ok(calls[1].args.includes('--all-namespaces'));
+  assert.ok(!calls[1].args.includes('--namespace=payments'));
+  const nodes = await kube.metrics({ context, kind: 'nodes' });
+  assert.equal(nodes.nodes[0].name, 'node-1');
+  assert.deepEqual(calls[2].args, ['top', 'nodes', '--context=' + context]);
+  await assert.rejects(kube.metrics({ context, kind: 'pods', namespace: 'payments' }), /metrics server/);
+  await assert.rejects(kube.metrics({ context, kind: 'namespaces', namespace: '*' }), /不支持此资源类型/);
+  await assert.rejects(kube.metrics({ context, kind: 'pods', namespace: 'a..b' }), /命名空间名称无效/);
+  assert.equal(calls.length, 4);
+});
+
+test('demo exposes container states, conditions, events and metrics', async () => {
+  const demo = createDemo();
+  const { current } = await demo.config();
+  const pods = await demo.list({ kind: 'pods', context: current, namespace: 'commerce' });
+  const failed = pods.find(pod => pod.name.startsWith('inventory-sync'));
+  assert.ok(failed.uid);
+  assert.ok(failed.conditions.length);
+  assert.equal(failed.containers[0].status.waiting, 'CrashLoopBackOff');
+  assert.equal(failed.containers[0].status.lastState.reason, 'Error');
+  const events = await demo.events({ context: current, namespace: failed.namespace, uid: failed.uid });
+  assert.ok(events.some(event => event.reason === 'BackOff'));
+  await assert.rejects(demo.events({ context: current, namespace: failed.namespace, uid: 'bad uid' }),
+    /Pod 标识无效/);
+  const metrics = await demo.metrics({ context: current, kind: 'pods', namespace: 'commerce' });
+  assert.ok(metrics.pods.length > 0);
+  assert.ok(metrics.pods.every(pod => pod.namespace === 'commerce'));
+  assert.ok(metrics.pods.find(pod => pod.name.startsWith('api-gateway')).containers.length === 2);
+  const nodeMetrics = await demo.metrics({ context: current, kind: 'nodes' });
+  assert.equal(nodeMetrics.nodes.length, 4);
+  assert.ok(Number.isFinite(nodeMetrics.nodes[0].cpuPercent));
 });

@@ -9,6 +9,8 @@ let cols = [], first = 0, last = 0, rowHeight = 0
 let scrollTop = 0, scrollLeft = 0
 let searchFields = []
 let kind, context, namespace, node, browse, error, busy, restore, detailRow
+let metrics = null, metricsError = ''
+let detailContainer = '', detailEvents = null, detailEventsToken = 0, overviewScroll = 0
 const compare = new Intl.Collator(undefined, { numeric:true })
 
 function title() {
@@ -67,62 +69,359 @@ function openRow(row) {
   else details(row)
 }
 
-function details(row) {
-  const dialog = $('details')
-  const infoScroll = dialog.open ? dialog.querySelector('.detail-info')?.scrollTop : 0
-  const labelScroll = dialog.open ? dialog.querySelector('.label-list')?.scrollTop : 0
-  detailRow = row
-  const root = el('div', '', 'detail-info')
+function formatTime(value) {
+  if (!value) return ''
+  const date = new Date(value)
+  return Number.isFinite(+date) ? date.toLocaleString(language()) : ''
+}
+
+function fieldList(fields) {
   const list = el('dl')
-  const fields = [
-    [t('名称','Name'),row.name,true], [t('上下文','Context'),context],
-    [t('命名空间','Namespace'),row.namespace], [t('状态','Status'),row.status],
-    [t('节点','Node'),row.node,true], ['IP',row.ip,true],
-    [t('所有者','Owner'),row.owner], [t('重启次数','Restarts'),row.restarts],
-    [t('角色','Roles'),row.roles],
-    [t('可调度','Schedulable'),row.unschedulable == null ? null : row.unschedulable ? t('否','No') : t('是','Yes')],
-    [t('系统','OS'),row.os], [t('架构','Architecture'),row.arch],
-    ['Kubelet',row.version], ['CPU',row.cpu], [t('内存','Memory'),row.memory],
-    [t('创建于','Created'),row.created && new Date(row.created).toLocaleString(language())]
-  ]
-  for (const [label,value,copyable] of fields) {
+  for (const [label, value, copyable] of fields) {
     if (value == null || value === '') continue
-    const dd = el('dd',String(value))
+    const dd = el('dd', String(value))
     if (copyable) {
-      const btn = action('',() => copy(value),'plain','copy')
+      const btn = action('', () => copy(value), 'plain', 'copy')
       btn.title = t('复制' + label, 'Copy ' + (label === 'IP' ? label : label.toLowerCase()))
-      btn.setAttribute('aria-label',btn.title)
+      btn.setAttribute('aria-label', btn.title)
       dd.append(btn)
     }
-    list.append(el('dt',label),dd)
+    list.append(el('dt', label), dd)
   }
-  root.append(list)
-  if (row.containers?.length) root.append(el('h3',t('容器','Containers')))
-  for (const c of row.containers || []) {
-    const item = el('div','','fact'), text = el('div')
-    const type = {init:t('初始化 · ','Init · '),ephemeral:t('临时 · ','Ephemeral · '),app:''}[c.type]
-    const restarts = t(`重启 ${c.restarts} 次`, c.restarts === 1 ? '1 restart' : `${c.restarts} restarts`)
-    text.append(el('b',c.name), el('small',type + c.state + ' · ' + restarts),el('small',c.image))
-    item.append(text, action(t('日志','Logs'),() => showLogs(row,c.name),'','logs'))
-    root.append(item)
-  }
-  if (kind === 'namespaces') root.append(action(t('查看 Pods','View Pods'),() => showPods(row)))
-  $('facts').replaceChildren(root)
-  const labels = Object.entries(row.labels || {})
-  if (labels.length) {
-    const items = el('div', '', 'label-list')
-    items.tabIndex = 0
-    items.setAttribute('role', 'region')
-    items.setAttribute('aria-label', t('标签','Labels'))
-    for (const [key,value] of labels) items.append(el('div',key + (value ? '=' + value : ''),'fact'))
-    $('facts').append(el('h3',t('标签','Labels')), items)
-    if (labelScroll) items.scrollTop = labelScroll
-  }
-  if (infoScroll) root.scrollTop = infoScroll
-  if (!dialog.open) dialog.showModal()
+  return list
 }
+
+function containerTypeLabel(type) {
+  if (type === 'init') return t('初始化容器', 'Init container')
+  if (type === 'ephemeral') return t('临时容器', 'Ephemeral container')
+  if (type === 'app') return t('应用容器', 'App container')
+  return type || t('容器', 'Container')
+}
+
+function restartText(count) {
+  return t(`重启 ${count} 次`, count === 1 ? '1 restart' : `${count} restarts`)
+}
+
+function usageWithPercent(value, percent) {
+  if (!value) return ''
+  return percent == null ? value : `${value} (${percent}%)`
+}
+
+function baseFields(row) {
+  const fields = [
+    [t('名称','Name'), row.name, true],
+    [t('上下文','Context'), context],
+    [t('命名空间','Namespace'), row.namespace],
+    [t('状态','Status'), row.status],
+    [t('节点','Node'), row.node, true],
+    ['IP', row.ip, true],
+    [t('所有者','Owner'), row.owner],
+    [t('重启次数','Restarts'), row.restarts],
+    [t('角色','Roles'), row.roles],
+    [t('可调度','Schedulable'), row.unschedulable == null ? null : row.unschedulable ? t('否','No') : t('是','Yes')],
+    [t('系统','OS'), row.os],
+    [t('架构','Architecture'), row.arch],
+    ['Kubelet', row.version],
+    [t('内核','Kernel'), row.kernel],
+    [t('容器运行时','Container runtime'), row.runtime],
+    [t('CPU 容量','CPU capacity'), row.cpu],
+    [t('内存容量','Memory capacity'), row.memory],
+    [t('可分配 CPU','Allocatable CPU'), row.allocatableCpu],
+    [t('可分配内存','Allocatable memory'), row.allocatableMemory],
+    [t('可分配 Pods','Allocatable Pods'), row.allocatablePods],
+    [t('Pod 容量','Pod capacity'), row.capacityPods],
+  ]
+  if (kind === 'pods') {
+    fields.push(
+      [t('CPU 用量','CPU usage'), row.cpuUsage],
+      [t('内存用量','Memory usage'), row.memUsage],
+    )
+  } else if (kind === 'nodes') {
+    fields.push(
+      [t('CPU 用量','CPU usage'), usageWithPercent(row.cpuUsage, row.cpuPercent)],
+      [t('内存用量','Memory usage'), usageWithPercent(row.memUsage, row.memoryPercent)],
+    )
+  }
+  fields.push([t('创建于','Created'), row.created && new Date(row.created).toLocaleString(language())])
+  return fields
+}
+
+function labelsSection(row) {
+  const entries = Object.entries(row.labels || {})
+  if (!entries.length) return null
+  const section = el('div', '', 'details-section')
+  section.append(el('h3', t('标签','Labels')))
+  const items = el('div', '', 'label-list')
+  items.setAttribute('role', 'region')
+  items.setAttribute('aria-label', t('标签','Labels'))
+  for (const [key, value] of entries) items.append(el('div', key + (value ? '=' + value : ''), 'fact'))
+  section.append(items)
+  return section
+}
+
+function conditionsSection(conditions) {
+  const section = el('div', '', 'details-section')
+  section.append(el('h3', t('条件','Conditions')))
+  const list = el('div', '', 'condition-list')
+  for (const condition of conditions) {
+    const card = el('div', '', 'condition')
+    const head = el('div', '', 'condition-head')
+    head.append(el('b', condition.type || '—'))
+    const status = String(condition.status || 'Unknown')
+    head.append(el('span', status, 'condition-status ' +
+      (status === 'True' ? 'good' : status === 'False' ? 'bad' : 'wait')))
+    const time = formatTime(condition.lastTransitionTime)
+    if (time) head.append(el('time', time, 'condition-time'))
+    card.append(head)
+    const detail = [condition.reason, condition.message].filter(Boolean).join(' · ')
+    if (detail) card.append(el('div', detail, 'condition-detail'))
+    list.append(card)
+  }
+  section.append(list)
+  return section
+}
+
+function taintsSection(taints) {
+  const section = el('div', '', 'details-section')
+  section.append(el('h3', t('污点','Taints')))
+  const list = el('div', '', 'taint-list')
+  for (const taint of taints) {
+    list.append(el('div', taint.key + (taint.value ? '=' + taint.value : '') + ':' + taint.effect, 'taint'))
+  }
+  section.append(list)
+  return section
+}
+
+function stateFieldList(status) {
+  const fields = []
+  if (!status) return fields
+  if (status.waiting) {
+    fields.push([t('等待原因','Waiting reason'), status.waiting])
+    if (status.waitingMessage) fields.push([t('等待消息','Waiting message'), status.waitingMessage])
+  }
+  if (status.terminated) {
+    fields.push([t('终止原因','Termination reason'), status.reason || t('已终止','Terminated')])
+    if (status.message) fields.push([t('消息','Message'), status.message])
+    fields.push([t('退出码','Exit code'), status.exit])
+    if (status.signal > 0) fields.push([t('信号','Signal'), status.signal])
+    const finished = formatTime(status.finishedAt)
+    if (finished) fields.push([t('结束时间','Finished'), finished])
+  }
+  if (status.running) {
+    const started = formatTime(status.startedAt)
+    if (started) fields.push([t('开始时间','Started'), started])
+  }
+  return fields
+}
+
+function containerFields(container) {
+  const fields = [
+    [t('名称','Name'), container.name, true],
+    [t('镜像','Image'), container.image, true],
+    [t('类型','Type'), containerTypeLabel(container.type)],
+    [t('状态','Status'), container.state],
+    [t('就绪','Ready'), container.ready ? t('是','Yes') : t('否','No')],
+    [t('重启次数','Restarts'), container.restarts],
+    [t('重启策略','Restart policy'), container.restartPolicy],
+    [t('CPU 用量','CPU usage'), container.cpuUsage],
+    [t('内存用量','Memory usage'), container.memUsage],
+    [t('CPU 请求','CPU request'), container.requests?.cpu],
+    [t('CPU 限制','CPU limit'), container.limits?.cpu],
+    [t('内存请求','Memory request'), container.requests?.memory],
+    [t('内存限制','Memory limit'), container.limits?.memory],
+  ]
+  return fields
+}
+
+function containerStateSection(container) {
+  const section = el('div', '', 'details-section')
+  const status = container.status || null
+  let current = stateFieldList(status)
+  if (!current.length) current = [[t('状态','Status'), container.state || t('未知','Unknown')]]
+  section.append(el('h3', t('当前状态','Current state')), fieldList(current))
+  const last = stateFieldList(status?.lastState)
+  if (last.length) section.append(el('h3', t('上次运行','Previous run')), fieldList(last))
+  return section
+}
+
+function containersSection(row) {
+  const containers = row.containers || []
+  const section = el('div', '', 'details-section')
+  section.append(el('h3', t('容器','Containers') + ' · ' + containers.length))
+  if (!containers.length) {
+    section.append(el('div', t('没有容器信息。','No container information.'), 'hint'))
+    return section
+  }
+  const list = el('div', '', 'container-list')
+  for (const container of containers) {
+    const item = el('div', '', 'container-item')
+    item.dataset.container = container.name
+    const open = el('button', '', 'container-open')
+    open.type = 'button'
+    open.title = t('查看容器详情', 'View container details')
+    open.onclick = () => openContainer(container.name)
+    const text = el('span', '', 'container-text')
+    const heading = el('span', '', 'container-title')
+    heading.append(el('b', container.name), el('span', containerTypeLabel(container.type), 'container-type'))
+    const meta = el('span', '', 'container-meta')
+    meta.append(el('span', container.state || 'Unknown', 'container-state ' + tone(container.state)))
+    meta.append(el('span', ' · ' + restartText(container.restarts) + ' · ' +
+      (container.ready ? t('已就绪','Ready') : t('未就绪','Not ready')), 'container-meta-rest'))
+    text.append(heading, meta, el('span', container.image || '', 'container-image'))
+    open.append(text, icon('right'))
+    const logs = action(t('日志','Logs'), () => showLogs(row, container.name), 'container-logs', 'logs')
+    item.append(open, logs)
+    list.append(item)
+  }
+  section.append(list)
+  return section
+}
+
+function eventDate(event) {
+  const times = [event.seriesLast, event.last, event.eventTime, event.first]
+    .map(value => Date.parse(value)).filter(Number.isFinite)
+  return times.length ? new Date(Math.max(...times)) : null
+}
+
+function eventContent() {
+  if (!detailEvents || detailEvents.state === 'loading') {
+    return el('div', t('正在读取事件…','Loading events…'), 'hint')
+  }
+  if (detailEvents.state === 'error') {
+    return el('div', (t('无法读取事件。','Could not load events.') + ' ' +
+      translateError(detailEvents.message || '')).trim(), 'hint')
+  }
+  if (!detailEvents.items.length) return el('div', t('没有最近的事件。','No recent events.'), 'hint')
+  const list = el('div', '', 'event-list')
+  for (const item of detailEvents.items) {
+    const card = el('div', '', 'event')
+    const top = el('div', '', 'event-top')
+    const type = String(item.type || 'Normal')
+    top.append(el('span', type, 'event-type ' + (type.toLowerCase() === 'warning' ? 'warning' : 'normal')))
+    top.append(el('b', item.reason || type))
+    if (Number(item.count) > 1) top.append(el('span', '×' + item.count, 'event-count'))
+    const time = eventDate(item)
+    if (time) top.append(el('time', time.toLocaleString(language()), 'event-time'))
+    card.append(top)
+    if (item.message) card.append(el('div', item.message, 'event-message'))
+    list.append(card)
+  }
+  return list
+}
+
+function paintEvents() {
+  const target = document.getElementById('detail-events')
+  if (target) target.replaceChildren(eventContent())
+}
+
+async function loadEvents(row) {
+  const token = ++detailEventsToken
+  detailEvents = { state: 'loading', items: [], message: '' }
+  paintEvents()
+  try {
+    const items = await window.kube.events({ context, namespace: row.namespace, uid: row.uid })
+    if (token !== detailEventsToken || detailRow !== row) return
+    detailEvents = { state: 'ready', items, message: '' }
+    paintEvents()
+  } catch (err) {
+    if (token !== detailEventsToken || detailRow !== row) return
+    detailEvents = { state: 'error', items: [], message: err.message || '' }
+    paintEvents()
+  }
+}
+
+function openContainer(name) {
+  if (!detailRow) return
+  overviewScroll = $('facts').scrollTop
+  detailContainer = name
+  renderDetails()
+  $('facts').scrollTop = 0
+}
+
+function backToPod() {
+  detailContainer = ''
+  renderDetails()
+  $('facts').scrollTop = overviewScroll
+}
+
+function containerDetail(row, container) {
+  const root = el('div', '', 'container-detail')
+  const back = el('button', t('‹ 返回 Pod','‹ Back to Pod'), 'detail-back')
+  back.type = 'button'
+  back.onclick = backToPod
+  root.append(back)
+  if (!container) {
+    root.append(el('div', t('没有找到该容器。','That container was not found.'), 'hint'))
+    return root
+  }
+  const head = el('div', '', 'container-head')
+  head.append(el('h3', container.name))
+  head.append(action(t('日志','Logs'), () => showLogs(row, container.name), 'container-logs', 'logs'))
+  root.append(head)
+  root.append(fieldList(containerFields(container)))
+  root.append(containerStateSection(container))
+  return root
+}
+
+function renderDetails() {
+  const root = el('div', '', 'detail-content')
+  const row = detailRow
+  if (!row) return $('facts').replaceChildren()
+  if (kind === 'pods' && detailContainer) {
+    const container = (row.containers || []).find(item => item.name === detailContainer)
+    root.append(containerDetail(row, container))
+  } else {
+    root.append(fieldList(baseFields(row)))
+    if (kind === 'pods') {
+      root.append(containersSection(row))
+      if (row.conditions?.length) root.append(conditionsSection(row.conditions))
+      const events = el('div', '', 'details-section event-section')
+      events.append(el('h3', t('事件','Events')))
+      const body = el('div', '', 'event-body')
+      body.id = 'detail-events'
+      body.append(eventContent())
+      events.append(body)
+      root.append(events)
+    } else if (kind === 'nodes') {
+      if (row.conditions?.length) root.append(conditionsSection(row.conditions))
+      if (row.taints?.length) root.append(taintsSection(row.taints))
+    } else if (kind === 'namespaces') {
+      root.append(action(t('查看 Pods','View Pods'), () => showPods(row), 'detail-action'))
+    }
+    const labels = labelsSection(row)
+    if (labels) root.append(labels)
+  }
+  $('facts').replaceChildren(root)
+}
+
+function details(row) {
+  const dialog = $('details')
+  const same = dialog.open && detailRow === row
+  const previousScroll = same ? $('facts').scrollTop : 0
+  if (!same) {
+    detailRow = row
+    detailContainer = ''
+    overviewScroll = 0
+    detailEventsToken++
+    detailEvents = kind === 'pods' && !row.uid
+      ? { state: 'error', items: [], message: 'Pod 标识无效。' } : null
+  }
+  renderDetails()
+  if (!dialog.open) dialog.showModal()
+  $('facts').scrollTop = previousScroll
+  if (!same && kind === 'pods' && row.uid) loadEvents(row)
+}
+
 $('dismiss').onclick = () => $('details').close()
-$('details').addEventListener('close', () => { if (!$('details').open) detailRow = null })
+$('details').addEventListener('close', () => {
+  if (!$('details').open) {
+    detailRow = null
+    detailContainer = ''
+    detailEvents = null
+    detailEventsToken++
+    overviewScroll = 0
+  }
+})
 
 function columns() {
   const english = language() === 'en'
@@ -137,6 +436,8 @@ function columns() {
     ['status',t('状态','Status'),145,13,180],
     ['ready',t('就绪','Ready'),english ? 68 : 50,5,english ? 90 : 72],
     ['restarts',t('重启','Restarts'),english ? 81 : 50,5,english ? 104 : 72],
+    ['cpuUsage','CPU',english ? 56 : 52,4.5,english ? 76 : 68],
+    ['memUsage',t('内存','Memory'),english ? 72 : 48,6,english ? 96 : 74],
     node ? ['ip','Pod IP',110,10,150] : ['node',t('节点','Node'),105,12,220],
     ['created',age,80,7.5,98],['',actions,english ? 76 : 68,6,english ? 96 : 82]]
 }
@@ -153,11 +454,14 @@ function renderHeader(cols) {
     if (key) {
       const chosen = key === order
       th.append(action(label + (chosen ? ascending ? ' ↑' : ' ↓' : ''), () => {
-        ascending = order !== key ? key !== 'restarts' : !ascending
+        ascending = order !== key ? !['restarts','cpuUsage','memUsage'].includes(key) : !ascending
         order = key
         filter(true)
       }))
-      th.title = t('按' + label + '排序', 'Sort by ' + label)
+      th.title = key === 'cpuUsage' || key === 'memUsage'
+        ? (metricsError ? t('资源用量不可用（需要 metrics server）','Resource usage unavailable (requires metrics server)')
+          : t('来自 metrics server 的用量，点击排序','Usage from metrics server. Click to sort'))
+        : t('按' + label + '排序', 'Sort by ' + label)
       th.setAttribute('aria-sort',!chosen ? 'none' : ascending ? 'ascending' : 'descending')
     } else th.textContent = label
     group.append(col)
@@ -188,6 +492,19 @@ function cell(row,key) {
   if (key) td.title = key === 'created' ? new Date(row.created).toLocaleString(language()) : td.textContent
   return td
 }
+
+function compareRows(a, b) {
+  if (order === 'cpuUsage' || order === 'memUsage') {
+    const left = order === 'cpuUsage' ? a.cpuUsageMilli : a.memUsageBytes
+    const right = order === 'cpuUsage' ? b.cpuUsageMilli : b.memUsageBytes
+    if (left == null && right == null) return 0
+    if (left == null) return 1
+    if (right == null) return -1
+    return (left - right) * (ascending ? 1 : -1)
+  }
+  return compare.compare(a[order] ?? '', b[order] ?? '') * (ascending ? 1 : -1)
+}
+
 function batch(start, end) {
   const fragment = document.createDocumentFragment()
   for (let i = start; i < end; i++) {
@@ -303,7 +620,7 @@ function filter(reset = false) {
     if (excluded.some(term => name.includes(term))) return false
     return !needle || name.includes(needle) || fields.some(field => field.includes(needle))
   })
-  if (order) filtered.sort((a,b) => compare.compare(a[order] ?? '', b[order] ?? '') * (ascending ? 1 : -1))
+  if (order) filtered.sort(compareRows)
   if (reset) { restore = null; scrollTop = grid.scrollTop = 0 }
   draw()
 }
@@ -336,11 +653,75 @@ onLanguageChange(() => {
   draw()
   if ($('details').open && detailRow) details(detailRow)
 })
+
+function clearRowMetrics(row) {
+  row.cpuUsage = ''
+  row.memUsage = ''
+  row.cpuUsageMilli = null
+  row.memUsageBytes = null
+  row.cpuPercent = null
+  row.memoryPercent = null
+  for (const container of row.containers || []) {
+    container.cpuUsage = ''
+    container.memUsage = ''
+  }
+}
+
+function attachMetrics() {
+  for (const row of rows) clearRowMetrics(row)
+  if (!metrics) return
+  if (kind === 'pods') {
+    const values = new Map((metrics.pods || []).map(item => [item.namespace + '\u0000' + item.name, item]))
+    for (const row of rows) {
+      const item = values.get(row.namespace + '\u0000' + row.name)
+      if (!item) continue
+      row.cpuUsage = item.cpu
+      row.memUsage = item.memory
+      row.cpuUsageMilli = item.cpuMilli ?? null
+      row.memUsageBytes = item.memoryBytes ?? null
+      for (const container of row.containers || []) {
+        const usage = (item.containers || []).find(entry => entry.name === container.name)
+        if (!usage) continue
+        container.cpuUsage = usage.cpu
+        container.memUsage = usage.memory
+      }
+    }
+  } else if (kind === 'nodes') {
+    const values = new Map((metrics.nodes || []).map(item => [item.name, item]))
+    for (const row of rows) {
+      const item = values.get(row.name)
+      if (!item) continue
+      row.cpuUsage = item.cpu
+      row.memUsage = item.memory
+      row.cpuUsageMilli = item.cpuMilli ?? null
+      row.memUsageBytes = item.memoryBytes ?? null
+      row.cpuPercent = item.cpuPercent ?? null
+      row.memoryPercent = item.memoryPercent ?? null
+    }
+  }
+}
+
+export function setMetrics(next, message = '') {
+  metrics = next || null
+  metricsError = metrics ? '' : (message || '')
+  attachMetrics()
+  if (!kind) return
+  if (!restore && !busy && !error) restore = scrollPosition()
+  draw()
+  if ($('details').open && detailRow) details(detailRow)
+}
+
 export function tablePosition() {
   return {search:$('search').value, status:$('status').value, order, ascending, ...scrollPosition()}
 }
 export function resetTable(state, drill, position) {
   if (state.context !== context) $('exclude').value = ''
+  const sameScope = kind === state.kind && context === state.context &&
+    namespace === state.namespace && (node || '') === (state.node || '')
+  if (!sameScope) {
+    metrics = null
+    metricsError = ''
+  }
   ;({kind,context,namespace,node} = state)
   browse = drill
   $('details').close()
@@ -369,6 +750,7 @@ export function display(data, message = '') {
   busy = false
   rows = node ? data.filter(row => row.node === node) : data
   searchFields = rows.map(indexRow)
+  attachMetrics()
   statuses()
   filter()
 }

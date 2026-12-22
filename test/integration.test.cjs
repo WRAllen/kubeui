@@ -14,46 +14,75 @@ const path = require('node:path');
 const creationTimestamp = '2026-01-01T00:00:00Z';
 const pod = {
   apiVersion: 'v1', kind: 'Pod',
-  metadata: { name: 'web-0', namespace: 'blue', creationTimestamp, labels: { tier: 'web' } },
-  spec: { nodeName: 'node-1', containers: [{ name: 'app', image: 'app:1' }] },
+  metadata: { name: 'web-0', namespace: 'blue', uid: 'pod-uid-1', creationTimestamp, labels: { tier: 'web' } },
+  spec: {
+    nodeName: 'node-1',
+    containers: [{
+      name: 'app', image: 'app:1',
+      resources: {
+        requests: { cpu: '100m', memory: '64Mi' },
+        limits: { cpu: '500m', memory: '128Mi' },
+      },
+    }],
+  },
   status: {
     phase: 'Running', podIP: '10.0.0.1',
+    conditions: [{
+      type: 'Ready', status: 'False', reason: 'ContainersNotReady',
+      message: 'containers with unready status: [app]', lastTransitionTime: creationTimestamp,
+    }],
     containerStatuses: [{
       name: 'app', ready: false, restartCount: 3,
-      state: { waiting: { reason: 'CrashLoopBackOff' } },
+      state: { waiting: { reason: 'CrashLoopBackOff', message: 'back-off 5m0s' } },
+      lastState: { terminated: { reason: 'OOMKilled', message: 'out of memory', exitCode: 137, signal: 9, finishedAt: creationTimestamp } },
     }],
   },
 };
 const node = {
   apiVersion: 'v1', kind: 'Node',
   metadata: { name: 'node-1', creationTimestamp, labels: { 'node-role.kubernetes.io/worker': '' } },
-  spec: {},
+  spec: { taints: [{ key: 'dedicated', value: 'gpu', effect: 'NoSchedule' }] },
   status: {
     conditions: [{ type: 'Ready', status: 'True' }],
     addresses: [{ type: 'InternalIP', address: '10.0.0.2' }],
-    nodeInfo: { kubeletVersion: 'v1.32.0', architecture: 'arm64', operatingSystem: 'linux' },
+    nodeInfo: {
+      kubeletVersion: 'v1.32.0', architecture: 'arm64', operatingSystem: 'linux',
+      kernelVersion: '6.8.0', containerRuntimeVersion: 'containerd://1.7.20',
+    },
     capacity: { cpu: '8', memory: '16Gi' },
+    allocatable: { cpu: '7500m', memory: '15Gi', pods: '110' },
   },
 };
 const ns = {
   apiVersion: 'v1', kind: 'Namespace', metadata: { name: 'blue', creationTimestamp }, status: { phase: 'Active' },
 };
 const list = item => ({ apiVersion: 'v1', kind: item.kind + 'List', items: [item] });
+const event = {
+  apiVersion: 'v1', kind: 'Event',
+  metadata: { name: 'web-0.1', namespace: 'blue' },
+  involvedObject: { kind: 'Pod', namespace: 'blue', name: 'web-0', uid: 'pod-uid-1' },
+  type: 'Warning', reason: 'BackOff', message: 'Back-off restarting failed container', count: 3,
+  firstTimestamp: creationTimestamp, lastTimestamp: '2026-01-01T00:05:00Z',
+};
 const routes = new Map([
   ['/version', { gitVersion: 'v1.32.3+k3s1', gitCommit: 'ignored' }],
   ['/api', { kind: 'APIVersions', versions: ['v1'] }],
   ['/apis', { kind: 'APIGroupList', groups: [] }],
   ['/api/v1', {
     kind: 'APIResourceList', groupVersion: 'v1',
-    resources: [ns, pod, node].map(({ kind }) => ({
-      name: kind.toLowerCase() + 's', kind, namespaced: kind === 'Pod', verbs: ['get', 'list'],
-    })),
+    resources: [
+      ...[ns, pod, node].map(({ kind }) => ({
+        name: kind.toLowerCase() + 's', kind, namespaced: kind === 'Pod', verbs: ['get', 'list'],
+      })),
+      { name: 'events', kind: 'Event', namespaced: true, verbs: ['get', 'list'] },
+    ],
   }],
   ['/api/v1/namespaces', list(ns)],
   ['/api/v1/nodes', list(node)],
   ['/api/v1/pods', list(pod)],
   ['/api/v1/namespaces/blue/pods', list(pod)],
   ['/api/v1/namespaces/blue/pods/web-0', pod],
+  ['/api/v1/namespaces/blue/events', list(event)],
 ]);
 
 test('real kubectl uses the supplied kubeconfig and only sends GETs to a local fixture', async t => {
@@ -121,9 +150,24 @@ test('real kubectl uses the supplied kubeconfig and only sends GETs to a local f
   assert.deepEqual([space.name, space.status], ['blue', 'Active']);
   const [worker] = await kube.list({ kind: 'nodes', context });
   assert.deepEqual([worker.name, worker.status, worker.ip, worker.roles], ['node-1', 'Ready', '10.0.0.2', 'worker']);
+  assert.deepEqual([worker.conditions[0].type, worker.conditions[0].status], ['Ready', 'True']);
+  assert.deepEqual([worker.allocatableCpu, worker.allocatableMemory, worker.allocatablePods],
+    ['7500m', '15Gi', '110']);
+  assert.deepEqual([worker.kernel, worker.runtime, worker.taints[0].key, worker.taints[0].effect],
+    ['6.8.0', 'containerd://1.7.20', 'dedicated', 'NoSchedule']);
   const [web] = await kube.list({ kind: 'pods', context, namespace: '*' });
   assert.deepEqual([web.name, web.status, web.ready, web.total, web.restarts],
     ['web-0', 'CrashLoopBackOff', 0, 1, 3]);
+  assert.equal(web.uid, 'pod-uid-1');
+  assert.deepEqual([web.conditions[0].type, web.conditions[0].reason],
+    ['Ready', 'ContainersNotReady']);
+  assert.deepEqual(web.containers[0].requests, { cpu: '100m', memory: '64Mi' });
+  assert.deepEqual(web.containers[0].limits, { cpu: '500m', memory: '128Mi' });
+  assert.deepEqual([web.containers[0].status.waitingMessage, web.containers[0].status.lastState.reason,
+    web.containers[0].status.lastState.exit], ['back-off 5m0s', 'OOMKilled', 137]);
+  const podEvents = await kube.events({ context, namespace: web.namespace, uid: web.uid });
+  assert.deepEqual([podEvents[0].reason, podEvents[0].message, podEvents[0].count],
+    ['BackOff', 'Back-off restarting failed container', 3]);
   assert.deepEqual(await kube.list({ kind: 'pods', context, namespace: 'blue' }), [web]);
   for (const namespace of ['*', 'blue']) {
     const route = namespace === '*' ? '/api/v1/pods' : '/api/v1/namespaces/blue/pods';

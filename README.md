@@ -2,7 +2,7 @@
 
 **English** · [简体中文](./README.zh-CN.md)
 
-KubeUI is a read-only desktop app for browsing Kubernetes pods, nodes, and namespaces. Select a pod to follow its container logs below the resource list. KubeUI uses Electron and your local `kubectl`. You don't need to deploy anything to the cluster.
+KubeUI is a read-only desktop app for browsing Kubernetes pods, nodes, and namespaces. Inspect pod conditions, recent events, containers, and CPU and memory usage, or select a pod to follow its container logs below the resource list. KubeUI uses Electron and your local `kubectl`. You don't need to deploy anything to the cluster.
 
 ## Install or update
 
@@ -69,6 +69,12 @@ Scroll continuously or drag the scrollbar to the end of a resource list. Search,
 
 To hide canary pods, enter `canary` in **Exclude (不包含)** on the Pods tab. Enter `canary, test` to hide pods whose **names** contain either term. Separate terms with spaces, commas, or Chinese commas (`，`). Exclusions apply immediately, ignore case, and work alongside search and status filters. They stay in effect when you refresh, change namespaces, or open a node's pods. Clear the field to remove them. Switching clusters or restarting the app also clears the field.
 
+## Inspect pods and containers
+
+Click a pod name or its status to open its details. The dialog shows Pod conditions, recent events, and a list of containers. Select a container to inspect its image, state records, resource requests and limits, and current CPU and memory usage. Click **Logs (日志)** there to open that container's logs directly. Select **‹ Back to Pod (‹ 返回 Pod)** to return to the container list. Events are requested on demand and can be empty after the cluster's retention window.
+
+When metrics-server is installed and your account can read metrics, the Pods list has sortable **CPU** and **Memory** columns, and pod and node details show current usage. Container details show usage alongside requests and limits. Usage comes from `kubectl top`. Without metrics-server or permission, these fields show `—` and the rest of KubeUI keeps working.
+
 ## View container logs
 
 1. Check the cluster name in the upper left. Open the picker to search for a context, switch contexts, or open a trusted local kubeconfig file.
@@ -79,13 +85,13 @@ To hide canary pods, enter `canary` in **Exclude (不包含)** on the Pods tab. 
 6. Enable **Wrap lines (自动换行)** for long entries. If the application already prints timestamps, click **Timestamps (时间戳)** to hide the Kubernetes time column. These display options leave the log stream running.
 7. Type in the log search box to filter entries. The copy button in the header copies the filtered entries with Kubernetes timestamps and the original line breaks, regardless of display settings. Close the panel to stop the stream.
 
-Click a pod or namespace name to inspect its details. Switching clusters clears the previous data and closes the log panel.
+Click a namespace name to inspect its details. Switching clusters clears the previous data and closes the log panel.
 
 ## Browse pods on a node
 
 Select **Nodes (节点)**. Click a node name, its row, or **View Pods (查看 Pods)** to list pods across all namespaces on that node. The node name appears at the top. Searching, filtering by namespace, and refreshing keep the list scoped to that node. Click **Logs (日志)** to open a container's logs.
 
-Click **‹ Nodes (‹ 节点)** to return to the node list with your search, status filter, sort order, and scroll position intact. To inspect a node's IP address, operating system, capacity, and labels, click **Details (详情)** in its Actions column.
+Click **‹ Nodes (‹ 节点)** to return to the node list with your search, status filter, sort order, and scroll position intact. To inspect a node's IP address, operating system, kernel, container runtime, capacity, allocatable resources, conditions, taints, current CPU and memory usage, and labels, click **Details (详情)** in its Actions column.
 
 ## Use Kubie
 
@@ -113,9 +119,9 @@ To keep the shell available, start KubeUI with `make run &` from source or `kube
 
 ## Read-only access and log limits
 
-- KubeUI only runs `kubectl config view`, `kubectl get` (including the server version query), and `kubectl logs` for cluster access. The UI has no delete, edit, restart, or container shell actions. Your account retains its existing permissions in other tools.
-- Use read-only credentials with the minimum required permissions. Listing resources requires `list` in the selected scope. Viewing logs usually requires `get` on `pods` and `pods/log`. If you lack cluster-wide access, choose a namespace you can read.
-- Only open trusted kubeconfig files. Depending on the configuration, kubectl may run a local authentication plugin. Logs may contain sensitive information. Check them before copying.
+- KubeUI only runs `kubectl config view`, `kubectl get` (including the server version query), `kubectl top`, and `kubectl logs` for cluster access. The UI has no delete, edit, restart, or container shell actions. Your account retains its existing permissions in other tools.
+- Use read-only credentials with the minimum required permissions. Listing resources requires `list` in the selected scope. Viewing logs usually requires `get` on `pods` and `pods/log`. Pod details load recent events, which usually requires `list` on `events`. Usage fields require metrics-server and read access to pods and nodes in `metrics.k8s.io`. If you lack cluster-wide access, choose a namespace you can read.
+- Only open trusted kubeconfig files. Depending on the configuration, kubectl may run a local authentication plugin. Logs, event messages, and container state messages may contain sensitive information. Check them before copying.
 - KubeUI keeps logs in memory. It starts with the most recent 500 lines by default, limits each line to 16 KiB, and buffers up to 256 KiB of unread data. The UI fetches batches about every 120 ms and retains up to 5,000 lines or roughly 2 million UTF-16 code units, whichever comes first. Only rows near the viewport are rendered. Pausing freezes the view while the background process keeps receiving logs. KubeUI warns when it skips or truncates data. For complete history, use your cluster's log storage.
 
 ## Development and testing

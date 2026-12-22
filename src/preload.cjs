@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld('kube', {
   switchKubie: name => invoke('switchKubie', name),
   version: context => invoke('version', context),
   list: options => invoke('list', options),
+  events: options => invoke('events', options),
+  metrics: options => invoke('metrics', options),
   getLanguage: () => invoke('getLanguage'),
   setLanguage: language => invoke('setLanguage', language),
   getDarkLogs: () => invoke('getDarkLogs'),

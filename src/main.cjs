@@ -174,6 +174,17 @@ const handlers = {
     return request(kind, signal => kube.list({ context, kind, namespace, node, signal }));
   },
 
+  events({ context, namespace, uid }) {
+    verifyContext(context);
+    return request('events', signal => kube.events({ context, namespace, uid, signal }));
+  },
+
+  metrics({ context, kind, namespace }) {
+    verifyContext(context);
+    if (!['pods', 'nodes'].includes(kind)) throw new Error('不支持此资源类型。');
+    return request('metrics', signal => kube.metrics({ context, kind, namespace, signal }));
+  },
+
   startLogs({ context, namespace, pod, container, previous = false, tail = 500 }) {
     verifyContext(context);
     if (typeof previous !== 'boolean' || ![100, 500, 1000, 2000].includes(tail) ||

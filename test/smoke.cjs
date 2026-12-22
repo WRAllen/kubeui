@@ -84,6 +84,31 @@ module.exports = async win => {
     assert.equal(info.CFBundleShortVersionString, version);
     assert.equal(info.CFBundleVersion, version);
   }
+  await wait(`all('thead th button').some(button => button.textContent.trim().startsWith('CPU')) &&
+    $('tbody').textContent.includes('21m') && $('tbody').textContent.includes('63Mi')`);
+  await click('tbody button.name');
+  await wait(`$('#details').open && all('#facts .container-item').length === 2 &&
+    all('#facts .condition-list .condition').length === 4 &&
+    all('#facts .event-list .event').length >= 1 && $('#facts').textContent.includes('CPU 用量')`);
+  await screenshot(process.env.KUBEUI_DETAIL_SCREENSHOT);
+  assert.deepEqual(await run("all('#facts .container-item').map(item => item.dataset.container)"),
+    ['api-gateway', 'envoy']);
+  await run("$('#facts [data-container=envoy] .container-open').click()");
+  await wait(`!!$('#facts .container-detail') && $('#facts').textContent.includes('envoy') &&
+    $('#facts').textContent.includes('CPU 请求') && $('#facts').textContent.includes('25m') &&
+    $('#facts').textContent.includes('CPU 限制') && $('#facts').textContent.includes('100m') &&
+    $('#facts').textContent.includes('内存请求') && $('#facts').textContent.includes('32Mi')`);
+  await screenshot(process.env.KUBEUI_CONTAINER_SCREENSHOT);
+  await run("$('#facts .detail-back').click()");
+  await wait("all('#facts .container-item').length === 2 && !$('#facts .container-detail')");
+  await language('en');
+  await wait(`document.documentElement.lang === 'en' && noHan($('#facts').textContent) &&
+    all('#facts .container-item').length === 2 && !!$('#facts .event-list .event')`);
+  await language('zh-CN');
+  await wait(`document.documentElement.lang === 'zh-CN' && all('#facts .container-item').length === 2 &&
+    $('#facts').textContent.includes('CPU 用量') && $('#details').open`);
+  await click('#dismiss');
+  await wait("!$('#details').open");
   await click('tbody tr:first-child button.logs');
   await wait(`!$('#dock').hidden && ${single} && ${stamped} && ${theme(false)}`);
   const initial = await run("$('#lines').textContent");
@@ -195,6 +220,17 @@ module.exports = async win => {
   await click('tbody button.name');
   await wait(`$('#details').open && $('#facts').textContent.includes('inventory-sync') &&
     $('#details h2').textContent.trim() === 'Resource details' && noHan($('#facts').textContent)`);
+  await wait(`$('#facts .event-list')?.textContent.includes('BackOff') &&
+    $('#facts .event-list')?.textContent.includes('Unhealthy') &&
+    $('#facts .condition-list')?.textContent.includes('ContainersReady')`);
+  await run("$('#facts [data-container=inventory-sync] .container-open').click()");
+  await wait(`!!$('#facts .container-detail') && $('#facts').textContent.includes('Waiting reason') &&
+    $('#facts').textContent.includes('Waiting message') &&
+    $('#facts').textContent.includes('back-off 5m0s restarting failed container=inventory-sync') &&
+    $('#facts').textContent.includes('Previous run') && $('#facts').textContent.includes('Exit code') &&
+    $('#facts').textContent.includes('connection refused') && noHan($('#facts').textContent)`);
+  await run("$('#facts .detail-back').click()");
+  await wait("all('#facts .container-item').length === 1 && !$('#facts .container-detail')");
   await click('#dismiss');
   await language('zh-CN');
   await wait(`${filtered} && $('#excludeBox span').textContent === '不包含' && $('tbody .logs').textContent.trim() === '日志'`);
@@ -225,24 +261,24 @@ module.exports = async win => {
   await click('tbody button.details');
   await wait("$('#details').open && !(" + detailsPods + ")");
   await wait("$('#details').open && $('#facts').textContent.includes('east-worker-02') && $('#facts').textContent.includes('Kubelet')");
+  await wait("$('#details').open && $('#facts .condition-list')?.textContent.includes('MemoryPressure') && " +
+    "$('#facts').textContent.includes('可分配 CPU') && $('#facts').textContent.includes('CPU 用量')");
   // Simulate a node with many labels, including one that needs to wrap.
   await run(`Array.from({ length: 30 }, (_, i) => {
     const item = $('#facts .label-list .fact').cloneNode(false);
     item.textContent = 'scheduling.example.org/group-' + i + '=' + (i ? 'worker' : 'a'.repeat(60));
     $('#facts .label-list').append(item);
   })`);
-  const labelBox = "$('#facts .label-list')";
+  const factsBox = "$('#facts')";
   async function checkLabelScroll() {
-    await wait(`${labelBox}.clientHeight >= 88 && ${labelBox}.scrollHeight > ${labelBox}.clientHeight &&
-      ${labelBox}.scrollWidth <= ${labelBox}.clientWidth &&
-      $('#details').scrollHeight <= $('#details').clientHeight + 1 &&
-      $('.detail-info').scrollHeight <= $('.detail-info').clientHeight + 1`);
-    const fixed = "['#dismiss', '#facts dl', '#facts h3'].map(s => $(s).getBoundingClientRect().top)";
-    const before = await run(fixed);
-    await run(`${labelBox}.scrollTo(0, ${labelBox}.scrollHeight)`);
-    await wait(`${labelBox}.scrollTop > 0 && $('#details').scrollTop === 0 &&
-      ${fixed}.every((top, i) => top === ${JSON.stringify(before)}[i])`);
-    await run(`${labelBox}.scrollTo(0, 0)`);
+    await wait(`${factsBox}.clientHeight >= 88 && ${factsBox}.scrollHeight > ${factsBox}.clientHeight &&
+      ${factsBox}.scrollWidth <= ${factsBox}.clientWidth &&
+      $('#details').scrollHeight <= $('#details').clientHeight + 1`);
+    const headerTop = await run("$('#dismiss').getBoundingClientRect().top");
+    await run(`${factsBox}.scrollTo(0, ${factsBox}.scrollHeight)`);
+    await wait(`${factsBox}.scrollTop > 0 &&
+      $('#dismiss').getBoundingClientRect().top === ${headerTop}`);
+    await run(`${factsBox}.scrollTo(0, 0)`);
   }
   await checkLabelScroll();
   await screenshot(process.env.KUBEUI_LABEL_SCREENSHOT);
