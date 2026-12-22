@@ -38,6 +38,29 @@ KUBEUI_ELECTRON_ZIP="$HOME/Downloads/electron-v45.8.2-darwin-arm64.zip" kubeui -
 
 KubeUI targets macOS, Linux, and Windows on x64 and arm64. The desktop UI has been tested on an Apple Silicon Mac. Linux requires a graphical desktop and Electron's system libraries. On platforms where Kubie is unavailable, use the kubeconfig picker.
 
+## Uninstall
+
+Quit KubeUI and run the commands below with the same Go settings you used to install it. They remove only the KubeUI executable. The cached Electron runtime, app preferences, and Kubernetes configuration stay on your device.
+
+**macOS / Linux**
+
+```sh
+go_bin="$(go env GOBIN)" && go_path="$(go env GOPATH)" &&
+  [ -n "${go_bin:-${go_path%%:*}}" ] &&
+  rm "${go_bin:-${go_path%%:*}/bin}/kubeui"
+```
+
+**Windows PowerShell**
+
+```powershell
+$goBin = go env GOBIN
+if (-not $goBin) {
+    $goPath = ((go env GOPATH) -split ';')[0]
+    $goBin = Join-Path $goPath 'bin'
+}
+Remove-Item -LiteralPath (Join-Path $goBin 'kubeui.exe')
+```
+
 ## Find and filter resources
 
 Searches match any part of a string, ignore case, and update as you type, paste, or delete text. This applies to pods, nodes, namespaces, the cluster picker, and logs. For example, `GaTe` matches `api-gateway`. Clear the search box to see the full list within the current scope.

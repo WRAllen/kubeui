@@ -36,6 +36,29 @@ KUBEUI_ELECTRON_ZIP="$HOME/Downloads/electron-v45.8.2-darwin-arm64.zip" kubeui -
 
 支持 macOS、Linux 和 Windows 的 x64 及 arm64 目标。界面运行已在 Apple Silicon Mac 上验证。Linux 需要本地图形桌面和 Electron 所需的系统库。Kubie 集成需要所在平台支持 Kubie。未安装时可以使用 kubeconfig 下拉列表。
 
+## 卸载
+
+退出 KubeUI，在与安装时相同的 Go 环境下执行对应命令。命令只删除 KubeUI 可执行文件，保留 Electron 运行时缓存、应用偏好和 Kubernetes 配置。
+
+**macOS / Linux**
+
+```sh
+go_bin="$(go env GOBIN)" && go_path="$(go env GOPATH)" &&
+  [ -n "${go_bin:-${go_path%%:*}}" ] &&
+  rm "${go_bin:-${go_path%%:*}/bin}/kubeui"
+```
+
+**Windows PowerShell**
+
+```powershell
+$goBin = go env GOBIN
+if (-not $goBin) {
+    $goPath = ((go env GOPATH) -split ';')[0]
+    $goBin = Join-Path $goPath 'bin'
+}
+Remove-Item -LiteralPath (Join-Path $goBin 'kubeui.exe')
+```
+
 ## 查找和筛选资源
 
 Pods、节点、命名空间、集群下拉框和日志都支持忽略大小写的包含搜索。输入、粘贴或退格时立即更新，无需按回车。例如输入 `GaTe` 可以匹配 `api-gateway`。清空搜索框即可恢复当前范围内的列表。
