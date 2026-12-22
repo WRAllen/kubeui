@@ -4,19 +4,13 @@
 
 KubeUI is a read-only desktop app for browsing Kubernetes pods, nodes, and namespaces. Select a pod to follow its container logs below the resource list. KubeUI uses Electron and your local `kubectl`. You don't need to deploy anything to the cluster.
 
-**Switch to English** using the globe menu at the bottom of the sidebar. The first launch defaults to Simplified Chinese (简体中文). Switching languages keeps your cluster, filters, and log stream in place. KubeUI remembers the language on this device. Resource names, label values, and log messages stay in their original language.
+## Install or update
 
-## Install with Go
-
-You need **Go 1.23 or later**. To connect to a cluster, put `kubectl` on your `PATH` and configure your credentials. Install Kubie if you want to use the **kubie ctx** option in the cluster picker.
-
-Run the installation command in the source directory that contains `go.mod`.
+With **Go 1.23 or later**, run this command from any directory to install or update KubeUI from [GitHub](https://github.com/WRAllen/kubeui). No clone is required.
 
 ```sh
-go install .
+go install github.com/WRAllen/kubeui@latest
 ```
-
-Add Go's `GOBIN` directory to your `PATH`. If `GOBIN` is unset, use `$(go env GOPATH)/bin`. You can then start KubeUI from any directory.
 
 ```sh
 kubeui --demo    # Explore sample data without connecting to a cluster
@@ -24,7 +18,11 @@ kubeui           # Use your current local configuration
 kubeui --version # Print the version
 ```
 
-To run from source, use `make run` or `make demo`. Both use `go run`, so you can try changes without reinstalling. To update an installed copy, run `go install .` again after updating the source. KubeUI currently has no published Go module path.
+If your shell can't find `kubeui`, add the directory printed by `go env GOBIN` to your `PATH`. If the output is empty, use the `bin` subdirectory of `go env GOPATH` (usually `$HOME/go/bin`).
+
+To connect to a cluster, put `kubectl` on your `PATH` and configure your credentials. Install Kubie if you want to use the **kubie ctx** option in the cluster picker.
+
+**Switch to English** using the globe menu at the bottom of the sidebar. The first launch defaults to Simplified Chinese (简体中文). Switching languages keeps your cluster, filters, and log stream in place. KubeUI remembers the language on this device. Resource names, label values, and log messages stay in their original language.
 
 ### Runtime and offline use
 
@@ -97,7 +95,9 @@ To keep the shell available, start KubeUI with `make run &` from source or `kube
 - Only open trusted kubeconfig files. Depending on the configuration, kubectl may run a local authentication plugin. Logs may contain sensitive information. Check them before copying.
 - KubeUI keeps logs in memory. It starts with the most recent 500 lines by default, limits each line to 16 KiB, and buffers up to 256 KiB of unread data. The UI fetches batches about every 120 ms and retains up to 5,000 lines or roughly 2 million UTF-16 code units, whichever comes first. Only rows near the viewport are rendered. Pausing freezes the view while the background process keeps receiving logs. KubeUI warns when it skips or truncates data. For complete history, use your cluster's log storage.
 
-## Run the tests
+## Development and testing
+
+From the source directory, use `make run` or `make demo` to try local changes. Both use `go run`, so you can test changes without reinstalling.
 
 ```sh
 make test    # Run Go tests and, when Node.js is available, JS and local API tests
