@@ -145,14 +145,46 @@ func writeDesktop(dir string) error {
 	})
 }
 
+type appMetadata struct {
+	ProductName string
+	Version     string
+}
+
+// macOS reads the menu bar title and About panel from the launching bundle.
+// Clone the verified runtime using APFS copy-on-write to keep the cache intact.
+func macBundle(dir, exe string, meta appMetadata) (string, error) {
+	source := filepath.Dir(filepath.Dir(filepath.Dir(exe)))
+	bundle := filepath.Join(dir, "KubeUI.app")
+	if err := exec.Command("/bin/cp", "-cR", source, bundle).Run(); err != nil {
+		return "", err
+	}
+	contents := filepath.Join(bundle, "Contents")
+	plist := filepath.Join(contents, "Info.plist")
+	for key, value := range map[string]string{
+		"CFBundleIdentifier":         "com.github.WRAllen.kubeui",
+		"CFBundleName":               meta.ProductName,
+		"CFBundleDisplayName":        meta.ProductName,
+		"CFBundleShortVersionString": meta.Version,
+		"CFBundleVersion":            meta.Version,
+	} {
+		if err := exec.Command("/usr/bin/plutil", "-replace", key, "-string", value, plist).Run(); err != nil {
+			return "", fmt.Errorf("设置 %s 失败 %w", key, err)
+		}
+	}
+	return filepath.Join(contents, "MacOS", filepath.Base(exe)), nil
+}
+
 func run(args []string) error {
+	data, err := desktop.ReadFile("package.json")
+	if err != nil {
+		return err
+	}
+	var meta appMetadata
+	if err := json.Unmarshal(data, &meta); err != nil {
+		return err
+	}
 	switch {
 	case len(args) == 1 && (args[0] == "-v" || args[0] == "--version"):
-		data, _ := desktop.ReadFile("package.json")
-		var meta struct{ Version string }
-		if err := json.Unmarshal(data, &meta); err != nil {
-			return err
-		}
 		fmt.Println(meta.Version)
 		return nil
 	case len(args) == 1 && (args[0] == "-h" || args[0] == "--help"):
@@ -188,6 +220,12 @@ func run(args []string) error {
 	defer os.RemoveAll(dir)
 	if err = writeDesktop(dir); err != nil {
 		return err
+	}
+	if runtime.GOOS == "darwin" {
+		exe, err = macBundle(dir, exe, meta)
+		if err != nil {
+			return fmt.Errorf("创建 KubeUI.app 失败 %w", err)
+		}
 	}
 
 	// Preserve the invoking terminal's cwd, PATH and KUBECONFIG.

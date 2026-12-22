@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { createLogStream } = require('./log-stream.cjs');
-const { version: appVersion } = require('../package.json');
+const { productName, version: appVersion } = require('../package.json');
 
 const demo = process.argv.includes('--demo');
 const smoke = demo && process.argv.includes('--smoke');
@@ -249,7 +249,7 @@ async function start() {
   const icon = path.resolve(__dirname, '../ui/app-icon.png');
   if (mac && fs.existsSync(icon)) app.dock?.setIcon(icon);
   win = new BrowserWindow({
-    title: 'KubeUI', width: 1320, height: 850, minWidth: 940, minHeight: 620,
+    title: productName, width: 1320, height: 850, minWidth: 940, minHeight: 620,
     ...(mac && { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 14 } }),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -289,7 +289,10 @@ async function start() {
   }
 }
 
-app.setName('KubeUI');
+app.setName(productName);
+if (mac) {
+  app.setAboutPanelOptions({ applicationName: productName, applicationVersion: appVersion, version: '' });
+}
 app.on('before-quit', dispose);
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => app.quit());
 app.on('window-all-closed', () => app.quit());

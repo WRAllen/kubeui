@@ -2,6 +2,8 @@
 
 const { writeFile } = require('node:fs/promises');
 const { setTimeout: delay } = require('node:timers/promises');
+const assert = require('node:assert/strict');
+const { productName, version } = require('../package.json');
 
 // The main process calls this only for --demo --smoke. Drive the real window,
 // including preload IPC and the offline log stream, through its visible controls.
@@ -70,6 +72,18 @@ module.exports = async win => {
   const stamped = "!!$('#timestamps[aria-pressed=true]') && !!$('#lines .line time')?.offsetWidth";
   await wait(`${rows} === 16 && $('#dock').hidden && $('#nsName').textContent === 'commerce' &&
     document.documentElement.lang === 'zh-CN' && $('#language').value === 'zh-CN'`);
+  assert.equal(await run("$('#appVersion').textContent"), 'v' + version);
+  if (process.platform === 'darwin') {
+    // app.getName() alone can pass even when macOS still shows Electron.
+    const { execFileSync } = require('node:child_process');
+    const path = require('node:path');
+    const plist = path.resolve(path.dirname(process.execPath), '../Info.plist');
+    const info = JSON.parse(execFileSync('/usr/bin/plutil', ['-convert', 'json', '-o', '-', plist]));
+    assert.equal(info.CFBundleName, productName);
+    assert.equal(info.CFBundleDisplayName, productName);
+    assert.equal(info.CFBundleShortVersionString, version);
+    assert.equal(info.CFBundleVersion, version);
+  }
   await click('tbody tr:first-child button.logs');
   await wait(`!$('#dock').hidden && ${single} && ${stamped} && ${theme(false)}`);
   const initial = await run("$('#lines').textContent");
