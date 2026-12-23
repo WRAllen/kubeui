@@ -88,6 +88,11 @@ tbody::before {height:var(--above,0px)}
 tbody::after {height:var(--below,0px)}
 th,td {height:41px;padding:0 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 th {font-size:13px;font-weight:550;color:#47556b;position:sticky;top:0;background:var(--surface);z-index:1}
+th .col-resize {position:absolute;top:0;right:0;width:9px;height:100%;cursor:col-resize;touch-action:none;z-index:2}
+th .col-resize::after {content:"";position:absolute;top:11px;bottom:11px;right:3px;width:1px;border-radius:1px;background:transparent;transition:background .12s,top .12s,bottom .12s}
+th:hover .col-resize::after {background:#b9c9dd}
+th .col-resize:hover::after,th .col-resize.dragging::after {background:var(--blue);top:6px;bottom:6px}
+body.col-resizing,body.col-resizing * {cursor:col-resize!important;user-select:none!important}
 th:first-child,td:first-child {padding-left:15px}
 td {border-top:1px solid var(--divider)}
 tr {cursor:pointer;background:white}

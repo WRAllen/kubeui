@@ -11,7 +11,10 @@ let searchFields = []
 let kind, context, namespace, node, browse, error, busy, restore, detailRow
 let metrics = null, metricsError = ''
 let detailContainer = '', detailEventsOnly = false, detailEvents = null, detailEventsToken = 0, overviewScroll = 0
-let nameWidth = 0
+let contentWidths = {}
+let layoutWidth = 0
+const columnOverrides = {}
+let columnLayout
 const compare = new Intl.Collator(undefined, { numeric:true })
 
 function title() {
@@ -478,29 +481,198 @@ function columns() {
     ['',actions,english ? 144 : 122,english ? 9.5 : 9,english ? 168 : 134]]
 }
 
-function measureNameWidth(rows) {
-  if (!rows.length) return 0
-  const style = getComputedStyle(table)
-  const context = measureNameWidth.canvas?.getContext('2d') ||
-    (measureNameWidth.canvas = document.createElement('canvas')).getContext('2d')
-  context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
-  let widest = 0
-  for (const row of rows) {
-    if (typeof row.name === 'string') widest = Math.max(widest, context.measureText(row.name).width)
+let measureHost
+function measureTextLines(lines, size = 13, weight = 400) {
+  if (!lines.length) return 0
+  if (!measureHost) {
+    measureHost = document.createElement('span')
+    measureHost.style.cssText = 'position:absolute;left:-99999px;top:0;visibility:hidden;pointer-events:none;white-space:pre;font-variant-numeric:tabular-nums'
+    document.body.append(measureHost)
   }
-  return Math.ceil(widest) + 30
+  const style = getComputedStyle(table)
+  measureHost.style.fontFamily = style.fontFamily
+  measureHost.style.fontSize = size + 'px'
+  measureHost.style.fontWeight = weight
+  measureHost.textContent = lines.map(text => String(text).replace(/\n/g, ' ')).join('\n')
+  const width = measureHost.getBoundingClientRect().width
+  measureHost.textContent = ''
+  return width
+}
+
+function measureContentWidths(rows) {
+  const widths = {
+    name: 0, status: 0, ready: 0, restarts: 0, cpuUsage: 0, memUsage: 0,
+    node: 0, ip: 0, created: 0, namespace: 0, roles: 0, version: 0,
+  }
+  if (!rows.length) return widths
+  const values = Object.fromEntries(Object.keys(widths).map(key => [key, new Set()]))
+  for (const row of rows) {
+    if (typeof row.name === 'string') values.name.add(row.name)
+    values.status.add(String(row.status ?? '') + (row.unschedulable ? t(' · 禁调度', ' · Cordoned') : ''))
+    if (typeof row.ready === 'number' && typeof row.total === 'number') values.ready.add(row.ready + '/' + row.total)
+    values.restarts.add(row.restarts ?? '')
+    values.cpuUsage.add(row.cpuUsage || '—')
+    values.memUsage.add(row.memUsage || '—')
+    values.node.add(row.node ?? '')
+    values.ip.add(row.ip ?? '')
+    if (row.created) values.created.add(age(row.created))
+    values.namespace.add(row.namespace ?? '')
+    values.roles.add(row.roles ?? '')
+    values.version.add(row.version ?? '')
+  }
+  for (const key of Object.keys(widths)) {
+    widths[key] = measureTextLines([...values[key]], key === 'name' ? 14 : 13)
+  }
+  return widths
+}
+
+function allocateColumnWidths(cols, needs, floors, available) {
+  const overrides = (kind && columnOverrides[kind]) || {}
+  const manual = new Set()
+  const widths = needs.slice()
+  for (let i = 0; i < cols.length; i++) {
+    const value = overrides[cols[i][0]]
+    if (Number.isFinite(value)) {
+      widths[i] = Math.max(Math.ceil(floors[i]), Math.round(value))
+      manual.add(i)
+    }
+  }
+  const total = widths.reduce((sum, value) => sum + value, 0)
+  if (total <= available) {
+    // Extra room goes to columns that are still automatic.
+    const recipients = manual.size ? cols.map((_, i) => i).filter(i => !manual.has(i)) : cols.map((_, i) => i)
+    if (recipients.length) {
+      let extra = available - total
+      const share = Math.floor(extra / recipients.length)
+      for (const i of recipients) widths[i] += share
+      extra -= share * recipients.length
+      for (let i = 0; i < extra; i++) widths[recipients[i]]++
+    }
+  } else {
+    const fixed = i => !cols[i][0] || cols[i][0] === 'name' || manual.has(i)
+    const flexible = cols.map((_, i) => i).filter(i => !fixed(i))
+    const budget = available - cols.reduce((sum, _, i) => sum + (fixed(i) ? widths[i] : 0), 0)
+    const floorTotal = flexible.reduce((sum, i) => sum + floors[i], 0)
+    if (budget <= floorTotal) {
+      for (const i of flexible) widths[i] = floors[i]
+    } else {
+      // Give the most compact columns their full content first, then share the
+      // remaining room among the columns that still need more space.
+      let low = 0
+      let high = Math.max(1, ...flexible.map(i => Math.max(0, needs[i] - floors[i])))
+      for (let round = 0; round < 40; round++) {
+        const mid = (low + high) / 2
+        const used = flexible.reduce((sum, i) => sum + Math.min(needs[i], floors[i] + mid), 0)
+        if (used <= budget) low = mid
+        else high = mid
+      }
+      let used = 0
+      for (const i of flexible) {
+        widths[i] = Math.min(needs[i], floors[i] + low)
+        used += widths[i]
+      }
+      let left = budget - used
+      for (const i of flexible) {
+        if (left <= 0) break
+        const add = Math.min(needs[i] - widths[i], left)
+        widths[i] += add
+        left -= add
+      }
+    }
+  }
+  const rounded = widths.map(Math.floor)
+  const rounding = Math.round(widths.reduce((sum, value) => sum + value, 0)) -
+    rounded.reduce((sum, value) => sum + value, 0)
+  const fractions = widths.map((value, i) => [value - Math.floor(value), i]).sort((a, b) => b[0] - a[0])
+  for (let i = 0; i < rounding; i++) rounded[fractions[i % rounded.length][1]]++
+  return rounded
+}
+
+function applyColumnWidths(widths) {
+  const group = table.querySelector('colgroup')
+  let totalWidth = 0
+  for (let i = 0; i < widths.length; i++) {
+    group.children[i].style.width = widths[i] + 'px'
+    totalWidth += widths[i]
+  }
+  table.style.minWidth = totalWidth + 'px'
+  return totalWidth
+}
+
+function relayoutColumns() {
+  if (!columnLayout) return
+  const { cols, needs, floors, available } = columnLayout
+  columnLayout.widths = allocateColumnWidths(cols, needs, floors, available)
+  applyColumnWidths(columnLayout.widths)
+}
+
+function beginColumnResize(event, key) {
+  if (event.button !== 0 || !columnLayout) return
+  const index = columnLayout.cols.findIndex(([column]) => column === key)
+  if (index < 0) return
+  event.stopPropagation()
+  const handle = event.currentTarget
+  const pointerId = event.pointerId
+  const startX = event.clientX
+  const startWidth = columnLayout.widths[index]
+  const minWidth = Math.max(48, Math.ceil(columnLayout.floors[index] || 0))
+  let active = true
+  try { handle.setPointerCapture(pointerId) } catch { /* synthetic test events have no active pointer */ }
+  handle.classList.add('dragging')
+  document.body.classList.add('col-resizing')
+  const move = event => {
+    if (!active || event.pointerId !== pointerId) return
+    const width = Math.max(minWidth, Math.round(startWidth + event.clientX - startX))
+    const layer = columnOverrides[kind] || (columnOverrides[kind] = {})
+    layer[key] = width
+    relayoutColumns()
+  }
+  const stop = event => {
+    if (!active || event.pointerId !== pointerId) return
+    active = false
+    window.removeEventListener('pointermove', move)
+    window.removeEventListener('pointerup', stop)
+    window.removeEventListener('pointercancel', stop)
+    handle.classList.remove('dragging')
+    document.body.classList.remove('col-resizing')
+    try {
+      if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId)
+    } catch { /* capture may already be gone */ }
+  }
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', stop)
+  window.addEventListener('pointercancel', stop)
 }
 
 function renderHeader(cols) {
   const group = document.querySelector('colgroup')
   const header = el('tr')
   group.replaceChildren()
-  let width = Math.max(nameWidth, language() === 'en' ? 156 : 192)
-  for (const [key,label,size,vw,max] of cols) {
+  // Horizontal cell padding from the table stylesheet (15+10 for the name).
+  const padding = key => key === 'name' ? 25 : 20
+  const needs = [], floors = []
+  for (const [key,label,size] of cols) {
+    if (!key) {
+      needs.push(size)
+      floors.push(size)
+      continue
+    }
+    const arrow = key === order ? ascending ? ' ↑' : ' ↓' : ''
+    const headerNeed = Math.ceil(measureTextLines([label + arrow], 13, 550)) + padding(key)
+    let need = Math.ceil(contentWidths[key] || 0) + padding(key) + (key === 'status' ? 15 : 0)
+    if (key === 'name') need = Math.max(need, language() === 'en' ? 156 : 192)
+    need = Math.max(need, headerNeed)
+    needs.push(need)
+    floors.push(headerNeed)
+  }
+
+  const available = grid.clientWidth || innerWidth
+  layoutWidth = available
+  columnLayout = { cols, needs, floors, available, widths: allocateColumnWidths(cols, needs, floors, available) }
+
+  for (const index of cols.keys()) {
+    const [key,label] = cols[index]
     const col = el('col'), th = el('th')
-    const actual = vw ? Math.min(max, Math.max(size, innerWidth * vw / 100)) : size
-    if (size) col.style.width = vw ? `clamp(${size}px, ${vw}vw, ${max}px)` : size + 'px'
-    width += actual
     if (key) {
       const chosen = key === order
       th.append(action(label + (chosen ? ascending ? ' ↑' : ' ↓' : ''), () => {
@@ -514,11 +686,22 @@ function renderHeader(cols) {
         : t('按' + label + '排序', 'Sort by ' + label)
       th.setAttribute('aria-sort',!chosen ? 'none' : ascending ? 'ascending' : 'descending')
     } else th.textContent = label
+    const handle = el('span', '', 'col-resize')
+    handle.dataset.key = key
+    handle.title = t('拖动调整列宽，双击恢复自动', 'Drag to resize, double-click to reset')
+    handle.addEventListener('pointerdown', event => beginColumnResize(event, key))
+    handle.addEventListener('dblclick', event => {
+      event.preventDefault()
+      event.stopPropagation()
+      if (columnOverrides[kind]) delete columnOverrides[kind][key]
+      draw()
+    })
+    th.append(handle)
     group.append(col)
     header.append(th)
   }
   document.querySelector('thead').replaceChildren(header)
-  document.querySelector('table').style.minWidth = width + 'px'
+  applyColumnWidths(columnLayout.widths)
 }
 
 function cell(row,key) {
@@ -624,6 +807,12 @@ grid.addEventListener('scroll', renderWindow)
 const resize = new ResizeObserver(renderWindow)
 resize.observe(grid)
 resize.observe(table.tHead)
+const widthResize = new ResizeObserver(() => {
+  if (!kind || !grid.clientWidth || grid.clientWidth === layoutWidth) return
+  if (!restore && !busy && !error) restore = scrollPosition()
+  draw()
+})
+widthResize.observe(grid)
 
 function scrollPosition() {
   const offset = rowHeight ? scrollTop / rowHeight : 0
@@ -711,6 +900,7 @@ onLanguageChange(() => {
   // and log session, even when a refresh or a return to Nodes is pending.
   if (!restore && !busy && !error) restore = scrollPosition()
   localizeView()
+  contentWidths = measureContentWidths(rows)
   statuses()
   draw()
   if ($('details').open && detailRow) details(detailRow)
@@ -720,7 +910,7 @@ let resizeTimer
 window.addEventListener('resize', () => {
   clearTimeout(resizeTimer)
   resizeTimer = setTimeout(() => {
-    if (!kind) return
+    if (!kind || !grid.clientWidth) return
     if (!restore && !busy && !error) restore = scrollPosition()
     draw()
   }, 100)
@@ -778,6 +968,7 @@ export function setMetrics(next, message = '') {
   metricsError = metrics ? '' : (message || '')
   attachMetrics()
   if (!kind) return
+  contentWidths = measureContentWidths(rows)
   if (!restore && !busy && !error) restore = scrollPosition()
   draw()
   if ($('details').open && detailRow) details(detailRow)
@@ -808,7 +999,7 @@ export function resetTable(state, drill, position) {
   order = position?.order || ''
   ascending = position?.ascending ?? true
   rows = []
-  nameWidth = 0
+  contentWidths = {}
   searchFields = []
   busy = true
   error = ''
@@ -822,7 +1013,7 @@ export function display(data, message = '') {
   error = message
   busy = false
   rows = node ? data.filter(row => row.node === node) : data
-  nameWidth = measureNameWidth(rows)
+  contentWidths = measureContentWidths(rows)
   searchFields = rows.map(indexRow)
   attachMetrics()
   statuses()

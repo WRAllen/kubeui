@@ -91,7 +91,8 @@ module.exports = async win => {
   await wait(`all('thead th button').some(button => button.textContent.trim().startsWith('CPU')) &&
     $('tbody').textContent.includes('21m') && $('tbody').textContent.includes('63Mi')`);
   await wait(`all('tbody button.name span').every(span => span.scrollWidth <= span.clientWidth + 1) &&
-    all('tbody tr:first-child td').slice(1, 8).every(td => !!td.title)`);
+    all('tbody tr:first-child td').slice(1, 8).every(td => !!td.title) &&
+    $('#grid').scrollWidth <= $('#grid').clientWidth + 1`);
   await wait(`!!$('tbody td.not-ready') &&
     !all('tbody tr').find(row => row.textContent.includes('Succeeded'))?.querySelector('td.not-ready') &&
     !!$('tbody button.events') &&
@@ -407,6 +408,65 @@ module.exports = async win => {
   await click('thead th:first-child button');
   await click('thead th:first-child button');
   await wait(`${rows} < 100 && $('tbody button.name').textContent === 'web-8807'`);
+
+  // Long names should not make the other columns collapse into ellipses.
+  await run(`import(new URL('./resources.js', document.baseURI).href).then(({ resetTable, display, setMetrics }) => {
+    const names = [
+      'amslws-03hghof0edhy9e5r8rw7xupo1-t0-decode-g1-0',
+      'amslws-03hghof0edhy9e5r8rw7xupo1-t0-prefill-g2-0',
+      'amslws-03hghof0edhy9e5r8rw7xupo1-t0-prefill-g2-1',
+      'amslws-03hghof0edhy9e5r8rw7xupo1-t0-prefill-g2-2',
+      'amslws-03hghof0edhy9e5r8rw7xupo1-t0-prefill-g2-3',
+      'amslws-03hghof0edhy9e5r8rw7xupo1-t0-smg-g2-0',
+    ]
+    const cpu = ['5190m', '1400m', '1400m', '1400m', '1620m', '2m']
+    const memory = ['501Gi', '583Gi', '583Gi', '583Gi', '149Gi', '3Mi']
+    const pods = names.map((name, i) => ({
+      name, namespace: 'default', node: 'host-10-119-80-' + (13 + i), status: 'Running',
+      ready: i < 4 ? 2 : 1, total: 2, restarts: 0,
+      cpuUsage: cpu[i], memUsage: memory[i],
+      created: new Date(Date.now() - (i + 1) * 3600e3).toISOString(), labels: {},
+    }))
+    resetTable({ kind: 'pods', context: 'staging-east', namespace: 'default', node: '' }, () => {})
+    display(pods)
+    setMetrics({ pods: names.map((name, i) => ({
+      name, namespace: 'default', cpu: cpu[i], memory: memory[i],
+    })) })
+  })`);
+  await wait(`$('#count').textContent === '6' && $('tbody').textContent.includes('5190m') &&
+    all('tbody button.name span').every(span => span.scrollWidth <= span.clientWidth + 1) &&
+    all('tbody tr:first-child td').slice(1, 8).every(td => td.scrollWidth <= td.clientWidth + 1) &&
+    $('#grid').scrollWidth <= $('#grid').clientWidth + 1 &&
+    $('thead th:first-child').getBoundingClientRect().width < $('#grid').clientWidth / 2`);
+  await screenshot(process.env.KUBEUI_WIDTH_SCREENSHOT);
+
+  // Drag a column edge to adjust its width, and double-click the edge to restore auto sizing.
+  const drag = await run(`(() => {
+    const handle = all('thead .col-resize').find(item => item.dataset.key === 'node')
+    const th = handle.closest('th')
+    const before = th.getBoundingClientRect().width
+    const rect = handle.getBoundingClientRect()
+    const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2
+    const fire = (target, type, clientX) => target.dispatchEvent(new PointerEvent(type, {
+      bubbles: true, button: 0, pointerId: 11, pointerType: 'mouse', clientX, clientY: y,
+    }))
+    fire(handle, 'pointerdown', x)
+    fire(window, 'pointermove', x + 30)
+    fire(window, 'pointerup', x + 30)
+    return { before, after: th.getBoundingClientRect().width, title: handle.title,
+      cursor: getComputedStyle(handle).cursor,
+      grid: [$('#grid').clientWidth, $('#grid').scrollWidth], handles: all('thead .col-resize').length }
+  })()`);
+  assert.ok(drag.after > drag.before + 29 && drag.after < drag.before + 31, JSON.stringify(drag));
+  assert.match(drag.title, /拖动/);
+  assert.equal(drag.cursor, 'col-resize');
+  assert.ok(drag.handles >= 9);
+  await run("window.dispatchEvent(new Event('resize'))");
+  await delay(200);
+  assert.ok(await run(`Math.abs($('thead th:nth-child(7)').getBoundingClientRect().width - ${drag.after}) < 1`));
+  await run(`all('thead .col-resize').find(item => item.dataset.key === 'node').dispatchEvent(
+    new MouseEvent('dblclick', { bubbles: true }))`);
+  await wait(`Math.abs($('thead th:nth-child(7)').getBoundingClientRect().width - ${drag.before}) < 1`);
 
   // A fresh renderer must load both saved preferences from the isolated smoke profile.
   await language('en');
