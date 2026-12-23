@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-//go:embed package.json ui/*.js ui/*.html ui/*.css ui/*.svg ui/*.png src/*.cjs test/smoke.cjs
+//go:embed package.json ui/*.js ui/*.html ui/*.css ui/*.svg ui/*.png ui/*.icns src/*.cjs test/smoke.cjs
 var desktop embed.FS
 
 const electronVersion = "45.8.2"
@@ -159,9 +159,17 @@ func macBundle(dir, exe string, meta appMetadata) (string, error) {
 		return "", err
 	}
 	contents := filepath.Join(bundle, "Contents")
+	icon, err := desktop.ReadFile("ui/app-icon.icns")
+	if err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(contents, "Resources", "KubeUI.icns"), icon, 0600); err != nil {
+		return "", fmt.Errorf("写入应用图标失败 %w", err)
+	}
 	plist := filepath.Join(contents, "Info.plist")
 	for key, value := range map[string]string{
 		"CFBundleIdentifier":         "com.github.WRAllen.kubeui",
+		"CFBundleIconFile":           "KubeUI.icns",
 		"CFBundleName":               meta.ProductName,
 		"CFBundleDisplayName":        meta.ProductName,
 		"CFBundleShortVersionString": meta.Version,

@@ -26,7 +26,7 @@ func TestPlatformsAndApp(t *testing.T) {
 	if err := writeDesktop(dir); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"package.json", "src/main.cjs", "src/preload.cjs", "src/kubie.cjs", "ui/index.html", "ui/app.js", "ui/logs.js", "ui/logo.svg"} {
+	for _, name := range []string{"package.json", "src/main.cjs", "src/preload.cjs", "src/kubie.cjs", "ui/index.html", "ui/app.js", "ui/logs.js", "ui/logo.svg", "ui/app-icon.icns"} {
 		if info, err := os.Stat(filepath.Join(dir, name)); err != nil || info.Size() == 0 {
 			t.Errorf("missing %s", name)
 		}

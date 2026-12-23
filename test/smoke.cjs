@@ -76,13 +76,17 @@ module.exports = async win => {
   if (process.platform === 'darwin') {
     // app.getName() alone can pass even when macOS still shows Electron.
     const { execFileSync } = require('node:child_process');
+    const fs = require('node:fs');
     const path = require('node:path');
     const plist = path.resolve(path.dirname(process.execPath), '../Info.plist');
     const info = JSON.parse(execFileSync('/usr/bin/plutil', ['-convert', 'json', '-o', '-', plist]));
+    const icon = path.resolve(path.dirname(process.execPath), '../Resources/KubeUI.icns');
     assert.equal(info.CFBundleName, productName);
     assert.equal(info.CFBundleDisplayName, productName);
     assert.equal(info.CFBundleShortVersionString, version);
     assert.equal(info.CFBundleVersion, version);
+    assert.equal(info.CFBundleIconFile, 'KubeUI.icns');
+    assert.equal(fs.readFileSync(icon).subarray(0, 4).toString(), 'icns');
   }
   await wait(`all('thead th button').some(button => button.textContent.trim().startsWith('CPU')) &&
     $('tbody').textContent.includes('21m') && $('tbody').textContent.includes('63Mi')`);

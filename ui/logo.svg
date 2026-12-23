@@ -1,58 +1,27 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="64 64 896 896" fill="none">
   <defs>
-    <linearGradient id="tile" x1="165" y1="94" x2="855" y2="951" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#153E9F"/>
-      <stop offset=".38" stop-color="#153D9E"/>
-      <stop offset=".62" stop-color="#0B2B7D"/>
-      <stop offset="1" stop-color="#071530"/>
+    <linearGradient id="bg" x1="150" y1="96" x2="870" y2="930" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF"/><stop offset=".56" stop-color="#F4F9FF"/><stop offset="1" stop-color="#DBEAFE"/>
     </linearGradient>
-    <radialGradient id="glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(300 180) rotate(46) scale(670)">
-      <stop stop-color="#48C9FF" stop-opacity=".68"/>
-      <stop offset=".34" stop-color="#2B9AFF" stop-opacity=".24"/>
-      <stop offset=".7" stop-color="#2B9AFF" stop-opacity=".04"/>
-      <stop offset="1" stop-color="#2B9AFF" stop-opacity="0"/>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(730 250) rotate(125) scale(540)">
+      <stop stop-color="#9DE0FF" stop-opacity=".55"/><stop offset="1" stop-color="#9DE0FF" stop-opacity="0"/>
     </radialGradient>
-    <radialGradient id="warm" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(820 820) rotate(-135) scale(620)">
-      <stop stop-color="#0D70FF" stop-opacity=".4"/>
-      <stop offset="1" stop-color="#0D70FF" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="top" x1="512" y1="250" x2="512" y2="542" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#FFFFFF"/>
-      <stop offset="1" stop-color="#D2F5FF"/>
+    <linearGradient id="k" x1="360" y1="280" x2="690" y2="760" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1DA9FF"/><stop offset=".46" stop-color="#146FEF"/><stop offset="1" stop-color="#1437CD"/>
     </linearGradient>
-    <linearGradient id="left" x1="256" y1="396" x2="512" y2="784" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#A6F1FF" stop-opacity=".95"/>
-      <stop offset="1" stop-color="#46BEFF" stop-opacity=".7"/>
+    <linearGradient id="rim" x1="230" y1="105" x2="790" y2="930" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF"/><stop offset=".5" stop-color="#D6E7FF"/><stop offset="1" stop-color="#9CBFF3"/>
     </linearGradient>
-    <linearGradient id="right" x1="768" y1="396" x2="512" y2="784" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#40A7FF" stop-opacity=".8"/>
-      <stop offset="1" stop-color="#1C5FFF" stop-opacity=".52"/>
-    </linearGradient>
-    <linearGradient id="rim" x1="235" y1="105" x2="790" y2="930" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#B8F1FF" stop-opacity=".66"/>
-      <stop offset=".42" stop-color="#8DD6FF" stop-opacity=".14"/>
-      <stop offset="1" stop-color="#FFFFFF" stop-opacity=".03"/>
-    </linearGradient>
-    <radialGradient id="ground" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(512 820) rotate(90) scale(100 280)">
-      <stop stop-color="#01081E" stop-opacity=".74"/>
-      <stop offset=".55" stop-color="#01081E" stop-opacity=".3"/>
-      <stop offset="1" stop-color="#01081E" stop-opacity="0"/>
-    </radialGradient>
     <clipPath id="clip"><rect x="96" y="96" width="832" height="832" rx="190"/></clipPath>
   </defs>
+  <rect x="103" y="115" width="832" height="832" rx="190" fill="#213D72" opacity=".13"/>
   <g clip-path="url(#clip)">
-    <rect x="96" y="96" width="832" height="832" fill="url(#tile)"/>
+    <rect x="96" y="96" width="832" height="832" fill="url(#bg)"/>
     <rect x="96" y="96" width="832" height="832" fill="url(#glow)"/>
-    <rect x="96" y="96" width="832" height="832" fill="url(#warm)"/>
-    <path d="M94 479 777 96h140v86L94 609Z" fill="#A8EBFF" opacity=".06"/>
-    <path d="M94 547 868 140v64L94 654Z" fill="#A8EBFF" opacity=".035"/>
-    <rect x="96" y="96" width="832" height="832" fill="none" stroke="#020A20" stroke-width="2" opacity=".2"/>
+    <path d="M396 296V728" stroke="url(#k)" stroke-width="114" stroke-linecap="round"/>
+    <path d="M404 526 660 294" stroke="url(#k)" stroke-width="112" stroke-linecap="round"/>
+    <path d="M402 505 675 732" stroke="url(#k)" stroke-width="112" stroke-linecap="round"/>
+    <circle cx="743" cy="265" r="33" fill="#2EDFFF"/>
   </g>
-  <ellipse cx="512" cy="825" rx="276" ry="64" fill="url(#ground)"/>
-  <path d="M512 250 768 396 512 542 256 396Z" fill="url(#top)"/>
-  <path d="M256 396 512 542v242L256 638Z" fill="url(#left)"/>
-  <path d="M768 396v242L512 784V542Z" fill="url(#right)"/>
-  <path d="M512 250 768 396v242L512 784 256 638V396Z M256 396l256 146 256-146 M512 542v242" stroke="#F5FDFF" stroke-width="21" stroke-linejoin="round" stroke-linecap="round"/>
   <rect x="98" y="98" width="828" height="828" rx="188" stroke="url(#rim)" stroke-width="4"/>
-  <rect x="126" y="126" width="772" height="772" rx="164" stroke="#A6DDFF" stroke-width="2" opacity=".12"/>
 </svg>
