@@ -71,7 +71,7 @@ To hide canary pods, enter `canary` in **Exclude (不包含)** on the Pods tab. 
 
 ## Inspect pods and containers
 
-Click a pod name or its status to open its details. The dialog shows Pod conditions, recent events, and a list of containers. Select a container to inspect its image, state records, resource requests and limits, and current CPU and memory usage. Click **Logs (日志)** there to open that container's logs directly. Select **‹ Back to Pod (‹ 返回 Pod)** to return to the container list. Events are requested on demand and can be empty after the cluster's retention window.
+Click a pod name or its status to open its details. The dialog shows Pod conditions, recent events, and a list of containers. Select a container to inspect its image, state records, resource requests and limits, and current CPU and memory usage. Click **Logs (日志)** there to open that container's logs directly. Select **‹ Back to Pod (‹ 返回 Pod)** to return to the container list. Events are requested on demand and can be empty after the cluster's retention window. The **Events (事件)** button before **Logs (日志)** on each Pod row opens that pod's recent events directly. The Ready column turns red when an active pod is not fully ready; completed pods are not marked.
 
 When metrics-server is installed and your account can read metrics, the Pods list has sortable **CPU** and **Memory** columns, and pod and node details show current usage. Container details show usage alongside requests and limits. Usage comes from `kubectl top`. Without metrics-server or permission, these fields show `—` and the rest of KubeUI keeps working.
 

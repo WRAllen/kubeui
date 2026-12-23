@@ -106,7 +106,8 @@ tbody tr:hover {background:var(--hover)}
 tr.selected,tr.selected:hover {background:var(--accent)}
 tr.selected td:first-child {box-shadow:inset 3px 0 var(--blue)}
 tr.selected .name {color:#134d9f;font-weight:550}
-td button.logs {font-size:13px;font-weight:500}
+td button.events,td button.logs {font-size:13px;font-weight:500}
+.pod-actions {display:flex;align-items:center;gap:12px}
 .status,td:not(:first-child) {font-size:13px}
 .status {display:inline-flex;align-items:center;gap:7px;max-width:100%}
 .status span {overflow:hidden;text-overflow:ellipsis}
@@ -317,3 +318,4 @@ html:lang(en) #providers button {flex:auto;font-size:13px}
 #context {min-height:37px;height:auto;padding-block:8px}
 #context:disabled {opacity:.85}
 td.restarted {color:#b46802;font-weight:600}
+td.not-ready {color:#d83838;font-weight:600}

@@ -10,7 +10,7 @@ let scrollTop = 0, scrollLeft = 0
 let searchFields = []
 let kind, context, namespace, node, browse, error, busy, restore, detailRow
 let metrics = null, metricsError = ''
-let detailContainer = '', detailEvents = null, detailEventsToken = 0, overviewScroll = 0
+let detailContainer = '', detailEventsOnly = false, detailEvents = null, detailEventsToken = 0, overviewScroll = 0
 const compare = new Intl.Collator(undefined, { numeric:true })
 
 function title() {
@@ -314,6 +314,16 @@ function paintEvents() {
   if (target) target.replaceChildren(eventContent())
 }
 
+function eventsSection() {
+  const section = el('div', '', 'details-section event-section')
+  section.append(el('h3', t('事件','Events')))
+  const body = el('div', '', 'event-body')
+  body.id = 'detail-events'
+  body.append(eventContent())
+  section.append(body)
+  return section
+}
+
 async function loadEvents(row) {
   const token = ++detailEventsToken
   detailEvents = { state: 'loading', items: [], message: '' }
@@ -333,6 +343,7 @@ async function loadEvents(row) {
 function openContainer(name) {
   if (!detailRow) return
   overviewScroll = $('facts').scrollTop
+  detailEventsOnly = false
   detailContainer = name
   renderDetails()
   $('facts').scrollTop = 0
@@ -340,8 +351,16 @@ function openContainer(name) {
 
 function backToPod() {
   detailContainer = ''
+  detailEventsOnly = false
   renderDetails()
   $('facts').scrollTop = overviewScroll
+}
+
+function backToPodDetails() {
+  detailContainer = ''
+  detailEventsOnly = false
+  renderDetails()
+  $('facts').scrollTop = 0
 }
 
 function containerDetail(row, container) {
@@ -367,7 +386,22 @@ function renderDetails() {
   const root = el('div', '', 'detail-content')
   const row = detailRow
   if (!row) return $('facts').replaceChildren()
-  if (kind === 'pods' && detailContainer) {
+  const heading = $('detailTitle')
+  heading.textContent = t('资源详情','Resource details')
+  if (kind === 'pods' && detailEventsOnly) {
+    heading.textContent = t('Pod 事件','Pod events')
+    const back = el('button', t('‹ 查看 Pod 详情','‹ View pod details'), 'detail-back')
+    back.type = 'button'
+    back.onclick = backToPodDetails
+    root.append(back)
+    root.append(fieldList([
+      [t('Pod','Pod'), row.name, true],
+      [t('命名空间','Namespace'), row.namespace],
+      [t('状态','Status'), row.status],
+    ]))
+    root.append(eventsSection())
+  } else if (kind === 'pods' && detailContainer) {
+    heading.textContent = t('容器详情','Container details')
     const container = (row.containers || []).find(item => item.name === detailContainer)
     root.append(containerDetail(row, container))
   } else {
@@ -375,13 +409,7 @@ function renderDetails() {
     if (kind === 'pods') {
       root.append(containersSection(row))
       if (row.conditions?.length) root.append(conditionsSection(row.conditions))
-      const events = el('div', '', 'details-section event-section')
-      events.append(el('h3', t('事件','Events')))
-      const body = el('div', '', 'event-body')
-      body.id = 'detail-events'
-      body.append(eventContent())
-      events.append(body)
-      root.append(events)
+      root.append(eventsSection())
     } else if (kind === 'nodes') {
       if (row.conditions?.length) root.append(conditionsSection(row.conditions))
       if (row.taints?.length) root.append(taintsSection(row.taints))
@@ -394,17 +422,21 @@ function renderDetails() {
   $('facts').replaceChildren(root)
 }
 
-function details(row) {
+function details(row, { events = false } = {}) {
   const dialog = $('details')
   const same = dialog.open && detailRow === row
-  const previousScroll = same ? $('facts').scrollTop : 0
+  const previousScroll = same && !events ? $('facts').scrollTop : 0
   if (!same) {
     detailRow = row
     detailContainer = ''
+    detailEventsOnly = events
     overviewScroll = 0
     detailEventsToken++
     detailEvents = kind === 'pods' && !row.uid
       ? { state: 'error', items: [], message: 'Pod 标识无效。' } : null
+  } else if (events) {
+    detailContainer = ''
+    detailEventsOnly = true
   }
   renderDetails()
   if (!dialog.open) dialog.showModal()
@@ -417,6 +449,7 @@ $('details').addEventListener('close', () => {
   if (!$('details').open) {
     detailRow = null
     detailContainer = ''
+    detailEventsOnly = false
     detailEvents = null
     detailEventsToken++
     overviewScroll = 0
@@ -439,7 +472,7 @@ function columns() {
     ['cpuUsage','CPU',english ? 56 : 52,4.5,english ? 76 : 68],
     ['memUsage',t('内存','Memory'),english ? 72 : 48,6,english ? 96 : 74],
     node ? ['ip','Pod IP',110,10,150] : ['node',t('节点','Node'),105,12,220],
-    ['created',age,80,7.5,98],['',actions,english ? 76 : 68,6,english ? 96 : 82]]
+    ['created',age,80,7.5,98],['',actions,english ? 150 : 128,10,english ? 176 : 142]]
 }
 
 function renderHeader(cols) {
@@ -479,7 +512,13 @@ function cell(row,key) {
     case 'ready': td.textContent = row.ready + '/' + row.total; break
     case 'created': td.textContent = age(row.created); break
     case '':
-      if (kind === 'pods') td.append(action(t('日志','Logs'),() => showLogs(row),'logs','logs'))
+      if (kind === 'pods') {
+        const actions = el('div', '', 'pod-actions')
+        actions.append(
+          action(t('事件','Events'), () => details(row, { events: true }), 'events', 'events'),
+          action(t('日志','Logs'), () => showLogs(row), 'logs', 'logs'))
+        td.append(actions)
+      }
       else if (kind === 'nodes') {
         const actions = el('div','','node-actions')
         actions.append(action(t('查看 Pods','View Pods'),() => showPods(row)), action(t('详情','Details'),() => details(row),'details'))
@@ -489,6 +528,7 @@ function cell(row,key) {
     default: td.textContent = row[key] || row[key] === 0 ? row[key] : '—'
   }
   if (key === 'restarts' && row.restarts >= 3) td.className = 'restarted'
+  if (key === 'ready' && row.ready !== row.total && tone(row.status) !== 'neutral') td.className = 'not-ready'
   if (key) td.title = key === 'created' ? new Date(row.created).toLocaleString(language()) : td.textContent
   return td
 }

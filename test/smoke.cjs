@@ -86,8 +86,19 @@ module.exports = async win => {
   }
   await wait(`all('thead th button').some(button => button.textContent.trim().startsWith('CPU')) &&
     $('tbody').textContent.includes('21m') && $('tbody').textContent.includes('63Mi')`);
-  await click('tbody button.name');
-  await wait(`$('#details').open && all('#facts .container-item').length === 2 &&
+  await wait(`!!$('tbody td.not-ready') &&
+    !all('tbody tr').find(row => row.textContent.includes('Succeeded'))?.querySelector('td.not-ready') &&
+    !!$('tbody button.events') &&
+    $('tbody tr:first-child button.events').getBoundingClientRect().right <
+      $('tbody tr:first-child button.logs').getBoundingClientRect().left`);
+  assert.equal(await run("$('tbody tr:first-child .pod-actions').firstElementChild.textContent.trim()"), '事件');
+  await run("$('tbody tr:first-child button.events').click()");
+  await wait(`$('#details').open && $('#detailTitle').textContent.trim() === 'Pod 事件' &&
+    all('#facts .event-list .event').length >= 1 && !$('#facts .container-list')`);
+  await screenshot(process.env.KUBEUI_EVENT_SCREENSHOT);
+  await run("$('#facts .detail-back').click()");
+  await wait(`$('#detailTitle').textContent.trim() === '资源详情' &&
+    all('#facts .container-item').length === 2 &&
     all('#facts .condition-list .condition').length === 4 &&
     all('#facts .event-list .event').length >= 1 && $('#facts').textContent.includes('CPU 用量')`);
   await screenshot(process.env.KUBEUI_DETAIL_SCREENSHOT);
