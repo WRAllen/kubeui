@@ -4,6 +4,8 @@
 
 KubeUI is a read-only desktop app for browsing Kubernetes pods, nodes, and namespaces. Inspect pod conditions, recent events, containers, and CPU and memory usage, or select a pod to follow its container logs below the resource list. KubeUI uses Electron and your local `kubectl`. You don't need to deploy anything to the cluster.
 
+![KubeUI showing the demo Pods list with container logs open](docs/screenshot-en.png)
+
 ## Install or update
 
 With **Go 1.23 or later**, run this command from any directory to install or update KubeUI from [GitHub](https://github.com/WRAllen/kubeui). No clone is required.

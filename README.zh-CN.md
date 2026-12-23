@@ -4,6 +4,8 @@
 
 KubeUI 是一款只读桌面工具，可以浏览 Kubernetes 的 Pod、节点和命名空间。可以查看 Pod 的条件、最近事件、容器和 CPU、内存用量，也可以选中 Pod 后在资源列表下方实时查看容器日志。应用基于 Electron，通过本机的 `kubectl` 读取数据，无需在集群里部署服务。
 
+![KubeUI 演示界面：Pods 列表与容器日志](docs/screenshot-zh-CN.png)
+
 ## 安装或更新
 
 安装 **Go 1.23 或更高版本** 后，在任意目录执行以下命令，即可从 [GitHub](https://github.com/WRAllen/kubeui) 安装或更新 KubeUI，无需克隆仓库。
