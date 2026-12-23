@@ -86,6 +86,8 @@ module.exports = async win => {
   }
   await wait(`all('thead th button').some(button => button.textContent.trim().startsWith('CPU')) &&
     $('tbody').textContent.includes('21m') && $('tbody').textContent.includes('63Mi')`);
+  await wait(`all('tbody button.name span').every(span => span.scrollWidth <= span.clientWidth + 1) &&
+    all('tbody tr:first-child td').slice(1, 8).every(td => !!td.title)`);
   await wait(`!!$('tbody td.not-ready') &&
     !all('tbody tr').find(row => row.textContent.includes('Succeeded'))?.querySelector('td.not-ready') &&
     !!$('tbody button.events') &&
@@ -100,7 +102,7 @@ module.exports = async win => {
   await wait(`$('#detailTitle').textContent.trim() === '资源详情' &&
     all('#facts .container-item').length === 2 &&
     all('#facts .condition-list .condition').length === 4 &&
-    all('#facts .event-list .event').length >= 1 && $('#facts').textContent.includes('CPU 用量')`);
+    !$('#facts .event-list') && $('#facts').textContent.includes('CPU 用量')`);
   await screenshot(process.env.KUBEUI_DETAIL_SCREENSHOT);
   assert.deepEqual(await run("all('#facts .container-item').map(item => item.dataset.container)"),
     ['api-gateway', 'envoy']);
@@ -114,7 +116,7 @@ module.exports = async win => {
   await wait("all('#facts .container-item').length === 2 && !$('#facts .container-detail')");
   await language('en');
   await wait(`document.documentElement.lang === 'en' && noHan($('#facts').textContent) &&
-    all('#facts .container-item').length === 2 && !!$('#facts .event-list .event')`);
+    all('#facts .container-item').length === 2 && !$('#facts .event-list')`);
   await language('zh-CN');
   await wait(`document.documentElement.lang === 'zh-CN' && all('#facts .container-item').length === 2 &&
     $('#facts').textContent.includes('CPU 用量') && $('#details').open`);
@@ -231,9 +233,7 @@ module.exports = async win => {
   await click('tbody button.name');
   await wait(`$('#details').open && $('#facts').textContent.includes('inventory-sync') &&
     $('#details h2').textContent.trim() === 'Resource details' && noHan($('#facts').textContent)`);
-  await wait(`$('#facts .event-list')?.textContent.includes('BackOff') &&
-    $('#facts .event-list')?.textContent.includes('Unhealthy') &&
-    $('#facts .condition-list')?.textContent.includes('ContainersReady')`);
+  await wait(`$('#facts .condition-list')?.textContent.includes('ContainersReady') && !$('#facts .event-list')`);
   await run("$('#facts [data-container=inventory-sync] .container-open').click()");
   await wait(`!!$('#facts .container-detail') && $('#facts').textContent.includes('Waiting reason') &&
     $('#facts').textContent.includes('Waiting message') &&

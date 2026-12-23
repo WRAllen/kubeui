@@ -11,6 +11,7 @@ let searchFields = []
 let kind, context, namespace, node, browse, error, busy, restore, detailRow
 let metrics = null, metricsError = ''
 let detailContainer = '', detailEventsOnly = false, detailEvents = null, detailEventsToken = 0, overviewScroll = 0
+let nameWidth = 0
 const compare = new Intl.Collator(undefined, { numeric:true })
 
 function title() {
@@ -34,8 +35,10 @@ function tone(status) {
   return 'bad'
 }
 function state(row) {
+  const text = row.status + (row.unschedulable ? t(' · 禁调度', ' · Cordoned') : '')
   const node = el('span','','status ' + tone(row.status))
-  node.append(el('span', row.status + (row.unschedulable ? t(' · 禁调度', ' · Cordoned') : '')))
+  node.title = text
+  node.append(el('span', text))
   return node
 }
 function action(label,handler,cls='',symbol='') {
@@ -409,7 +412,6 @@ function renderDetails() {
     if (kind === 'pods') {
       root.append(containersSection(row))
       if (row.conditions?.length) root.append(conditionsSection(row.conditions))
-      root.append(eventsSection())
     } else if (kind === 'nodes') {
       if (row.conditions?.length) root.append(conditionsSection(row.conditions))
       if (row.taints?.length) root.append(taintsSection(row.taints))
@@ -441,7 +443,7 @@ function details(row, { events = false } = {}) {
   renderDetails()
   if (!dialog.open) dialog.showModal()
   $('facts').scrollTop = previousScroll
-  if (!same && kind === 'pods' && row.uid) loadEvents(row)
+  if (!same && kind === 'pods' && detailEventsOnly && row.uid) loadEvents(row)
 }
 
 $('dismiss').onclick = () => $('details').close()
@@ -466,24 +468,39 @@ function columns() {
   if (kind === 'namespaces') return [name,status,created,['',actions,110]]
   // Reserve room for names in compact windows, and use spare width for node addresses.
   return [name,...(namespace === '*' ? [['namespace',t('命名空间','Namespace'),english ? 118 : 105,9.5,180]] : []),
-    ['status',t('状态','Status'),145,13,180],
-    ['ready',t('就绪','Ready'),english ? 68 : 50,5,english ? 90 : 72],
-    ['restarts',t('重启','Restarts'),english ? 81 : 50,5,english ? 104 : 72],
-    ['cpuUsage','CPU',english ? 56 : 52,4.5,english ? 76 : 68],
-    ['memUsage',t('内存','Memory'),english ? 72 : 48,6,english ? 96 : 74],
-    node ? ['ip','Pod IP',110,10,150] : ['node',t('节点','Node'),105,12,220],
-    ['created',age,80,7.5,98],['',actions,english ? 150 : 128,10,english ? 176 : 142]]
+    ['status',t('状态','Status'),140,10.5,168],
+    ['ready',t('就绪','Ready'),english ? 56 : 44,4,english ? 72 : 58],
+    ['restarts',t('重启','Restarts'),english ? 62 : 44,4.5,english ? 84 : 58],
+    ['cpuUsage','CPU',48,3.5,60],
+    ['memUsage',t('内存','Memory'),english ? 60 : 48,4.5,english ? 78 : 60],
+    node ? ['ip','Pod IP',110,10,150] : ['node',t('节点','Node'),90,7,140],
+    ['created',age,80,5.5,92],
+    ['',actions,english ? 144 : 122,english ? 9.5 : 9,english ? 168 : 134]]
+}
+
+function measureNameWidth(rows) {
+  if (!rows.length) return 0
+  const style = getComputedStyle(table)
+  const context = measureNameWidth.canvas?.getContext('2d') ||
+    (measureNameWidth.canvas = document.createElement('canvas')).getContext('2d')
+  context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+  let widest = 0
+  for (const row of rows) {
+    if (typeof row.name === 'string') widest = Math.max(widest, context.measureText(row.name).width)
+  }
+  return Math.ceil(widest) + 30
 }
 
 function renderHeader(cols) {
   const group = document.querySelector('colgroup')
   const header = el('tr')
   group.replaceChildren()
-  let width = language() === 'en' ? 156 : 192
+  let width = Math.max(nameWidth, language() === 'en' ? 156 : 192)
   for (const [key,label,size,vw,max] of cols) {
     const col = el('col'), th = el('th')
+    const actual = vw ? Math.min(max, Math.max(size, innerWidth * vw / 100)) : size
     if (size) col.style.width = vw ? `clamp(${size}px, ${vw}vw, ${max}px)` : size + 'px'
-    width += size
+    width += actual
     if (key) {
       const chosen = key === order
       th.append(action(label + (chosen ? ascending ? ' ↑' : ' ↓' : ''), () => {
@@ -507,7 +524,12 @@ function renderHeader(cols) {
 function cell(row,key) {
   const td = el('td')
   switch (key) {
-    case 'name': td.append(action(row.name,() => openRow(row),'name')); break
+    case 'name': {
+      const button = action(row.name, () => openRow(row), 'name')
+      button.title = row.name
+      td.append(button)
+      break
+    }
     case 'status': td.append(state(row)); break
     case 'ready': td.textContent = row.ready + '/' + row.total; break
     case 'created': td.textContent = age(row.created); break
@@ -694,6 +716,16 @@ onLanguageChange(() => {
   if ($('details').open && detailRow) details(detailRow)
 })
 
+let resizeTimer
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer)
+  resizeTimer = setTimeout(() => {
+    if (!kind) return
+    if (!restore && !busy && !error) restore = scrollPosition()
+    draw()
+  }, 100)
+})
+
 function clearRowMetrics(row) {
   row.cpuUsage = ''
   row.memUsage = ''
@@ -776,6 +808,7 @@ export function resetTable(state, drill, position) {
   order = position?.order || ''
   ascending = position?.ascending ?? true
   rows = []
+  nameWidth = 0
   searchFields = []
   busy = true
   error = ''
@@ -789,6 +822,7 @@ export function display(data, message = '') {
   error = message
   busy = false
   rows = node ? data.filter(row => row.node === node) : data
+  nameWidth = measureNameWidth(rows)
   searchFields = rows.map(indexRow)
   attachMetrics()
   statuses()
