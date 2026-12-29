@@ -331,6 +331,22 @@ test('parses kubectl top pod containers and node usage', () => {
   }]);
 });
 
+test('scales container memory and keeps the original quantity and unrounded sum', () => {
+  const [pod, edge] = parseTopPods([
+    'POD NAME CPU(cores) MEMORY(bytes)',
+    'model prefill 3370m 1059734Mi',
+    'model decode 5236m 375380Mi',
+    'edge small 1m 1023Mi',
+    'edge large 1m 1024Mi',
+  ].join('\n'), 'default');
+  assert.deepEqual(pod.containers.map(c => [c.memory, c.memoryRaw]), [
+    ['1.01Ti', '1059734Mi'], ['366.58Gi', '375380Mi'],
+  ]);
+  assert.equal(pod.memoryBytes, 1435114 * 1024 ** 2);
+  assert.equal(pod.memory, '1.37Ti');
+  assert.deepEqual(edge.containers.map(c => c.memory), ['1023Mi', '1Gi']);
+});
+
 test('reads metrics for pods and nodes and validates targets', async t => {
   const podText = 'NAMESPACE POD NAME CPU(cores) MEMORY(bytes)\nblue web-0 app 3m 12Mi\n';
   const allNamespaces = 'NAMESPACE POD NAME CPU(cores) MEMORY(bytes)\nblue web-0 app 3m 12Mi\ngreen api app 1m 8Mi\n';

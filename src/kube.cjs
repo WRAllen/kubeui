@@ -249,9 +249,8 @@ function formatMemory(value) {
   const units = ['B', 'Ki', 'Mi', 'Gi', 'Ti'];
   let unit = 0, size = value;
   while (size >= 1024 && unit < units.length - 1) { size /= 1024; unit++; }
-  const text = unit === 0 ? String(Math.round(size)) : size >= 10 ? String(Math.round(size))
-    : size.toFixed(1).replace(/\.0$/, '');
-  return text + units[unit];
+  const digits = unit >= 3 ? 2 : unit > 0 && size < 10 ? 1 : 0;
+  return Number(size.toFixed(digits)) + units[unit];
 }
 
 function headerColumns(header) {
@@ -302,7 +301,7 @@ function parseTopPods(text, namespace = '*') {
     if (columns.container >= 0) {
       entry.containers.push({
         name: cells[columns.container] ?? '',
-        cpu: cells[columns.cpu], memory: cells[columns.memory],
+        cpu: cells[columns.cpu], memory: formatMemory(memory), memoryRaw: cells[columns.memory],
         cpuMilli: cpu, memoryBytes: memory,
       });
     }

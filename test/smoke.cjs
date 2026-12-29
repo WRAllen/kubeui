@@ -516,6 +516,20 @@ module.exports = async win => {
     $('.ready-table tbody td:nth-child(5)').textContent === '—' && $('.ready-table tbody td:nth-child(6)').textContent === '—'`);
   await refreshPod('original', true);
   await wait(`$('.ready-count b').textContent === '2/2' && all('.ready-label.good').length === 2`);
+  const memorySample = require('../src/kube.cjs').parseTopPods([
+    'POD NAME CPU(cores) MEMORY(bytes)',
+    'web proxy 3370m 1059734Mi',
+    'web web 5236m 375380Mi',
+  ].join('\n'), 'default');
+  await run(`import('./resources.js').then(({setMetrics}) => setMetrics({pods: ${JSON.stringify(memorySample)}}))`);
+  assert.deepEqual(await run(`all('.ready-table tbody td:nth-child(6)').map(td => [td.textContent, td.title])`),
+    [['1.01Ti', '1059734Mi'], ['366.58Gi', '375380Mi']]);
+  await wait(`!!$('#grid td[title="1435114Mi"]') && all('.ready-table td:nth-child(6)').every(td => td.scrollWidth <= td.clientWidth)`);
+  await click('.ready-name');
+  await wait(`$('#facts dd[title="1059734Mi"]')?.textContent === '1.01Ti'`);
+  await click('#facts .detail-back');
+  await run("import('./resources.js').then(({setMetrics}) => setMetrics(null))");
+  await wait(`$('.ready-table tbody td:nth-child(6)').title === '—'`);
   await refreshPod('replacement', true);
   await wait("!$('#details').open");
 
