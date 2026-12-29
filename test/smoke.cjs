@@ -102,7 +102,10 @@ module.exports = async win => {
   // A running container may still be waiting for its readiness probe.
   assert.equal(await run("$('#grid tbody tr:first-child .not-ready .ready-link').textContent"), '1/2');
   assert.equal(await run("$('#grid tbody tr:nth-child(2) .ready-link').textContent"), '2/2');
-  assert.equal(await run("!!$('#grid tbody tr:nth-child(3) .ready-link')"), false);
+  await click('#grid tbody tr:nth-child(3) .ready-link');
+  await wait(`$('#details').open && $('.ready-count b')?.textContent === '1/1' &&
+    all('.ready-table tbody tr').length === 1 && $('.ready-label.good')?.textContent === '已就绪'`);
+  await click('#dismiss');
   await click('#grid tbody tr:first-child .ready-link');
   await wait(`$('#details').open && $('#detailTitle').textContent === '容器列表' &&
     $('.ready-summary strong').textContent === $('#grid tbody button.name').textContent &&
@@ -251,6 +254,11 @@ module.exports = async win => {
   await filter('aTeW.', 0);
   await filter('VeNtOrY-sY', 1);
   await wait(`${rows} === 1 && $('tbody').textContent.includes('CrashLoopBackOff')`);
+  await click('#grid .not-ready .ready-link');
+  await wait(`$('#details').open && $('.ready-count b')?.textContent === '0/1' &&
+    all('.ready-table tbody tr').length === 1 && $('.ready-name').textContent === 'inventory-sync' &&
+    $('.ready-table .status').textContent === 'CrashLoopBackOff' && $('.ready-label.bad')?.textContent === '未就绪'`);
+  await click('#dismiss');
   await exclude('canary', 1);
   await set('#status', 'CrashLoopBackOff', 'change');
   const filtered = `${rows} === 1 && $('#search').value === 'VeNtOrY-sY' &&

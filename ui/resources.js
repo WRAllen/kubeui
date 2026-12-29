@@ -753,7 +753,7 @@ function cell(row,key) {
     case 'status': td.append(state(row)); break
     case 'ready': {
       const count = row.ready + '/' + row.total
-      if (row.total > 1 && row.containers?.length) {
+      if (row.total > 0 && row.containers?.length) {
         const button = action(count, () => details(row, 'containers'), 'ready-link')
         button.title = t('查看容器列表','View containers')
         button.setAttribute('aria-label', row.name + ' · ' + button.title + ' · ' + count)
