@@ -199,6 +199,7 @@ test('matches states by name and counts sidecars, excluding ephemeral and comple
   const [row, deleting, pending, failed] = await kube.list({ kind: 'pods', context, namespace: '*' });
   assert.equal(row.owner, 'ReplicaSet/rs');
   assert.deepEqual([row.ready, row.total, row.restarts], [2, 3, 8]);
+  assert.deepEqual(row.containers.filter(c => c.countsForReady).map(c => c.name), ['proxy', 'app', 'second']);
   assert.deepEqual(row.containers.map(c => c.state),
     ['Completed', 'Running', 'Running', 'CrashLoopBackOff', 'Pending']);
   assert.equal(row.containers.at(-1).type, 'ephemeral');

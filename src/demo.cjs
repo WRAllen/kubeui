@@ -65,20 +65,25 @@ function resources(context) {
       const stateful = ['postgres', 'redis', 'prometheus'].includes(app);
       const job = status === 'Succeeded';
       const pending = status === 'Pending';
-      const ready = status === 'Running';
+      // One gateway is running but has not passed its readiness probe yet.
+      const ready = status === 'Running' && !(dev && i === 0);
       const restarts = status === 'CrashLoopBackOff' ? 8 : i === 0 ? 1 : 0;
       const version = (0x6b8dfbc88 + names.indexOf(app) * 79483 + subnet).toString(16);
       const suffix = (17392937 + i * 953621).toString(36);
       const parent = stateful ? app : `${app}-${job ? '28818420' : version}`;
       const created = ago(pending ? 2 : (i * 319 + 132) % 4350);
-      const containers = (app === 'api-gateway' ? [app, 'envoy'] : [app]).map((name, j) => ({
-        name, image: `registry.example.org/${namespace}/${name}:1.${j ? '31.2' : '8.4'}`,
-        type: 'app', ready, restarts: j ? 0 : restarts, state: job ? 'Completed' : status,
-        restartPolicy: '',
-        requests: { cpu: j ? '25m' : '100m', memory: j ? '32Mi' : '128Mi' },
-        limits: { cpu: j ? '100m' : '500m', memory: j ? '128Mi' : '256Mi' },
-        status: containerState(name, job ? 'Completed' : status, ready, restarts, created),
-      }));
+      const containers = (app === 'api-gateway' ? [app, 'envoy'] : [app]).map((name, j) => {
+        const state = job ? 'Completed' : status;
+        const current = containerState(name, state, j ? true : ready, j ? 0 : restarts, created);
+        return {
+          name, image: `registry.example.org/${namespace}/${name}:1.${j ? '31.2' : '8.4'}`,
+          type: 'app', countsForReady: true, ready: current.ready, restarts: current.restarts, state,
+          restartPolicy: '',
+          requests: { cpu: j ? '25m' : '100m', memory: j ? '32Mi' : '128Mi' },
+          limits: { cpu: j ? '100m' : '500m', memory: j ? '128Mi' : '256Mi' },
+          status: current,
+        };
+      });
       const conditions = [
         ['PodScheduled', status === 'Pending' ? 'False' : 'True',
           status === 'Pending' ? 'Unschedulable' : 'Scheduled',
@@ -101,7 +106,7 @@ function resources(context) {
         created, labels: { app, team: namespace }, conditions,
         node: pending ? '' : nodes[1 + i % 3].name, ip: pending ? '' : `10.${subnet}.${1 + i % 3}.${18 + i}`,
         owner: `${stateful ? 'StatefulSet' : job ? 'Job' : 'ReplicaSet'}/${parent}`,
-        ready: ready ? containers.length : 0, total: containers.length, containers,
+        ready: containers.filter(c => c.ready).length, total: containers.length, containers,
       });
     }
   }

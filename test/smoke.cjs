@@ -46,7 +46,7 @@ module.exports = async win => {
     await run(`${option}.click()`);
   }
 
-  const rows = "all('tbody tr').length";
+  const rows = "all('#grid tbody tr').length";
   const filter = (term, count) => set('#search', term, 'input', `${rows} === ${count}`);
   const exclude = (term, count) => set('#exclude', term, 'input', `${rows} === ${count}`);
   const language = lang => set('#language', lang, 'change', `document.documentElement.lang === '${lang}'`);
@@ -99,6 +99,31 @@ module.exports = async win => {
     $('tbody tr:first-child button.events').getBoundingClientRect().right <
       $('tbody tr:first-child button.logs').getBoundingClientRect().left`);
   assert.equal(await run("$('tbody tr:first-child .pod-actions').firstElementChild.textContent.trim()"), '事件');
+  // A running container may still be waiting for its readiness probe.
+  assert.equal(await run("$('#grid tbody tr:first-child .not-ready .ready-link').textContent"), '1/2');
+  assert.equal(await run("$('#grid tbody tr:nth-child(2) .ready-link').textContent"), '2/2');
+  assert.equal(await run("!!$('#grid tbody tr:nth-child(3) .ready-link')"), false);
+  await click('#grid tbody tr:first-child .ready-link');
+  await wait(`$('#details').open && $('#detailTitle').textContent === '容器列表' &&
+    $('.ready-summary strong').textContent === $('#grid tbody button.name').textContent &&
+    $('.ready-count b').textContent === '1/2' && all('.ready-table tbody tr').length === 2`);
+  assert.deepEqual(await run("all('.ready-table tbody tr').map(tr => [...tr.cells].map(cell => cell.textContent))"), [
+    ['api-gateway', 'Running', '未就绪', '1', '4m', '20Mi', '日志'],
+    ['envoy', 'Running', '已就绪', '0', '17m', '43Mi', '日志'],
+  ]);
+  await screenshot(process.env.KUBEUI_READINESS_SCREENSHOT);
+  await click('.ready-table .ready-name');
+  await wait(`!!$('#facts .container-detail') && $('#facts .detail-back').textContent.includes('返回容器列表')`);
+  await click('#facts .detail-back');
+  await language('en');
+  await wait(`$('#detailTitle').textContent === 'Containers' && noHan($('#facts').textContent) &&
+    $('.ready-label.bad')?.textContent === 'Not ready' && $('.ready-label.good')?.textContent === 'Ready' &&
+    all('.ready-table th').every(th => th.scrollWidth <= th.clientWidth + 1)`);
+  await language('zh-CN');
+  await click('.ready-table tbody tr:last-child .logs');
+  await wait(`!$('#details').open && $('#container').value === 'envoy' && $('#lines').textContent.includes('source=envoy')`);
+  await click('#closeLog');
+  await wait("$('#dock').hidden");
   await run("$('tbody tr:first-child button.events').click()");
   await wait(`$('#details').open && $('#detailTitle').textContent.trim() === 'Pod 事件' &&
     all('#facts .event-list .event').length >= 1 && !$('#facts .container-list')`);
@@ -467,6 +492,24 @@ module.exports = async win => {
   await run(`all('thead .col-resize').find(item => item.dataset.key === 'node').dispatchEvent(
     new MouseEvent('dblclick', { bubbles: true }))`);
   await wait(`Math.abs($('thead th:nth-child(7)').getBoundingClientRect().width - ${drag.before}) < 1`);
+
+  // Keep an open list current without following a replacement Pod with the same name.
+  const refreshPod = (uid, ready) => run(`import(new URL('./resources.js', document.baseURI).href).then(({display}) => {
+    display([{ uid: '${uid}', name: 'web', namespace: 'default', status: 'Running', labels: {},
+      ready: ${ready ? 2 : 1}, total: 2, restarts: 0, containers: [
+        {name: 'setup', state: 'Completed', countsForReady: false},
+        {name: 'proxy', state: 'Running', countsForReady: true, ready: true, restarts: 0},
+        {name: 'web', state: '${ready ? 'Running' : 'CrashLoopBackOff'}', countsForReady: true, ready: ${ready}, restarts: 0},
+      ] }])
+  })`);
+  await refreshPod('original', false);
+  await click('#grid .ready-link');
+  await wait(`all('.ready-table tbody tr').length === 2 && $('.ready-table .status.bad')?.title === 'CrashLoopBackOff' &&
+    $('.ready-table tbody td:nth-child(5)').textContent === '—' && $('.ready-table tbody td:nth-child(6)').textContent === '—'`);
+  await refreshPod('original', true);
+  await wait(`$('.ready-count b').textContent === '2/2' && all('.ready-label.good').length === 2`);
+  await refreshPod('replacement', true);
+  await wait("!$('#details').open");
 
   // A fresh renderer must load both saved preferences from the isolated smoke profile.
   await language('en');

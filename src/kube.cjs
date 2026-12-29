@@ -188,16 +188,17 @@ function podRow(pod) {
   for (const type of ['init', 'app', 'ephemeral']) {
     for (const spec of pod[type]) {
       const s = states.get(spec.name);
+      // The readiness table and the Pod's READY fraction must use the same set.
+      const countsForReady = type === 'app' || (type === 'init' && spec.restartPolicy === 'Always');
       containers.push({
-        name: spec.name, image: spec.image, type, ready: !!s?.ready,
+        name: spec.name, image: spec.image, type, countsForReady, ready: !!s?.ready,
         restarts: s?.restarts ?? 0, state: containerState(s),
         status: s ?? null,
         restartPolicy: spec.restartPolicy ?? '',
         requests: spec.requests ?? {},
         limits: spec.limits ?? {},
       });
-      // Kubernetes counts restartable init containers as sidecars for READY.
-      if (type === 'app' || (type === 'init' && spec.restartPolicy === 'Always')) {
+      if (countsForReady) {
         total++;
         if (s?.ready) ready++;
       }

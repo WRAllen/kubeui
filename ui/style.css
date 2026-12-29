@@ -83,9 +83,9 @@ h2 {font-size:18px}
 #grid,#terminal {border:1px solid var(--border);border-radius:var(--radius);background:white;box-shadow:0 1px 3px #283e6007}
 table {width:100%;table-layout:fixed;border-spacing:0;text-align:left;font-size:14px}
 /* Keep the native scroll range and sticky header without adding dummy records. */
-tbody::before,tbody::after {content:"";display:table-row}
-tbody::before {height:var(--above,0px)}
-tbody::after {height:var(--below,0px)}
+#grid tbody::before,#grid tbody::after {content:"";display:table-row}
+#grid tbody::before {height:var(--above,0px)}
+#grid tbody::after {height:var(--below,0px)}
 th,td {height:41px;padding:0 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 th {font-size:13px;font-weight:550;color:#47556b;position:sticky;top:0;background:var(--surface);z-index:1}
 th .col-resize {position:absolute;top:0;right:0;width:9px;height:100%;cursor:col-resize;touch-action:none;z-index:2}
@@ -104,6 +104,9 @@ th button,td button {border:none;background:none;justify-content:start;padding:0
 td button {color:var(--blue);gap:5px}
 td button span {overflow:hidden;text-overflow:ellipsis}
 td button.name {color:var(--ink);width:100%;user-select:text}
+td button.ready-link {color:inherit;width:100%}
+.ready-link span {text-decoration:underline dotted;text-underline-offset:3px;padding-block:3px}
+.ready-link:hover span {text-decoration-style:solid}
 th button:hover,td button:hover {color:var(--blue);background:none}
 td button:hover {text-decoration:underline}
 td button svg {width:16px;height:16px}
@@ -195,6 +198,31 @@ dt {color:var(--muted)}
 #facts button {font-size:13px;color:var(--blue)}
 #facts dd .plain {display:inline-flex;vertical-align:middle;margin-left:5px;height:20px;color:var(--muted)}
 #facts svg {width:15px;height:15px}
+dialog.readiness {width:min(828px,94vw)}
+.readiness header {padding:18px 0 8px;border:0}
+.readiness #detailTitle {display:flex;align-items:center;gap:9px}
+.readiness #detailTitle svg {color:var(--blue);width:21px;height:21px}
+.readiness #facts {padding-right:0}
+.ready-summary {display:flex;align-items:baseline;gap:10px;color:var(--muted);margin-bottom:19px}
+.ready-summary strong {color:var(--ink);font-weight:500}
+.ready-summary .slash {color:#9daec3}
+.ready-count {margin-left:auto;display:flex;gap:8px;font-size:13px;align-items:center;flex:none}
+.ready-count b {font-size:14px;font-weight:600}
+.ready-table {border:1px solid var(--border);border-radius:9px;overflow:clip}
+.ready-table td {height:52px}
+.ready-table th {height:40px}
+.ready-table th:nth-child(1) {width:26%}
+.ready-table th:nth-child(2) {width:18%}
+.ready-table th:nth-child(3) {width:13%}
+.ready-table th:nth-child(4) {width:9%}
+.ready-table th:nth-child(5) {width:11%}
+.ready-table th:nth-child(6) {width:12%}
+:lang(en) .ready-table th:nth-child(1) {width:24%}
+:lang(en) .ready-table th:nth-child(4) {width:11%}
+#facts .ready-name {font-size:14px;font-weight:550}
+.ready-label {display:inline-block;padding:0 8px;border-radius:5px;font-size:12px;line-height:23px;font-weight:550}
+.ready-label.good {background:#e7f7f0}
+.ready-label.bad {background:#ffeded;color:#cd3030}
 #toast {position:fixed;bottom:32px;left:50%;transform:translateX(-50%);font-size:14px;padding:10px 16px;background:#152035;color:white;box-shadow:0 3px 16px #0002;border-radius:8px;border:1px solid #455165;z-index:5}
 
 /* The resource table and log panel share their edges and resize independently. */

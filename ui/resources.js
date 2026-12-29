@@ -10,7 +10,7 @@ let scrollTop = 0, scrollLeft = 0
 let searchFields = []
 let kind, context, namespace, node, browse, error, busy, restore, detailRow
 let metrics = null, metricsError = ''
-let detailContainer = '', detailEventsOnly = false, detailEvents = null, detailEventsToken = 0, overviewScroll = 0
+let detailContainer = '', detailView = 'overview', detailEvents = null, detailEventsToken = 0, overviewScroll = 0
 let contentWidths = {}
 let layoutWidth = 0
 const columnOverrides = {}
@@ -43,6 +43,9 @@ function state(row) {
   node.title = text
   node.append(el('span', text))
   return node
+}
+function notReady(row) {
+  return row.ready !== row.total && tone(row.status) !== 'neutral'
 }
 function action(label,handler,cls='',symbol='') {
   const button = el('button','',cls)
@@ -283,6 +286,38 @@ function containersSection(row) {
   return section
 }
 
+function readinessTable(row) {
+  const summary = el('div', '', 'ready-summary')
+  const count = el('span', t('就绪','Ready'), 'ready-count')
+  count.append(el('b', row.ready + '/' + row.total, notReady(row) ? 'bad' : ''))
+  summary.append(el('span', row.namespace), el('span', '/', 'slash'), el('strong', row.name), count)
+
+  const list = el('table', '', 'ready-table')
+  list.setAttribute('aria-labelledby', 'detailTitle')
+  const header = list.createTHead().insertRow()
+  for (const label of [t('容器名称','Container'), t('状态','Status'), t('就绪','Ready'),
+    t('重启','Restarts'), 'CPU', t('内存','Memory'), t('操作','Actions')]) {
+    header.append(el('th', label))
+  }
+  const items = list.createTBody()
+  for (const container of row.containers) {
+    if (!container.countsForReady) continue
+    const tr = items.insertRow()
+    const open = () => openContainer(container.name)
+    tr.onclick = open
+    const name = action(container.name, open, 'ready-name')
+    name.title = container.name
+    tr.insertCell().append(name)
+    tr.insertCell().append(state({ status: container.state }))
+    tr.insertCell().append(container.ready
+      ? el('span', t('已就绪','Ready'), 'ready-label good')
+      : el('span', t('未就绪','Not ready'), 'ready-label bad'))
+    tr.append(cell(container, 'restarts'), cell(container, 'cpuUsage'), cell(container, 'memUsage'))
+    tr.insertCell().append(action(t('日志','Logs'), () => showLogs(row, container.name), 'logs', 'logs'))
+  }
+  return [summary, list]
+}
+
 function eventDate(event) {
   const times = [event.seriesLast, event.last, event.eventTime, event.first]
     .map(value => Date.parse(value)).filter(Number.isFinite)
@@ -349,31 +384,30 @@ async function loadEvents(row) {
 function openContainer(name) {
   if (!detailRow) return
   overviewScroll = $('facts').scrollTop
-  detailEventsOnly = false
   detailContainer = name
   renderDetails()
   $('facts').scrollTop = 0
 }
 
-function backToPod() {
+function backToOverview() {
   detailContainer = ''
-  detailEventsOnly = false
   renderDetails()
   $('facts').scrollTop = overviewScroll
 }
 
 function backToPodDetails() {
   detailContainer = ''
-  detailEventsOnly = false
+  detailView = 'overview'
   renderDetails()
   $('facts').scrollTop = 0
 }
 
 function containerDetail(row, container) {
   const root = el('div', '', 'container-detail')
-  const back = el('button', t('‹ 返回 Pod','‹ Back to Pod'), 'detail-back')
+  const back = el('button', detailView === 'containers'
+    ? t('‹ 返回容器列表','‹ Back to containers') : t('‹ 返回 Pod','‹ Back to Pod'), 'detail-back')
   back.type = 'button'
-  back.onclick = backToPod
+  back.onclick = backToOverview
   root.append(back)
   if (!container) {
     root.append(el('div', t('没有找到该容器。','That container was not found.'), 'hint'))
@@ -393,8 +427,13 @@ function renderDetails() {
   const row = detailRow
   if (!row) return $('facts').replaceChildren()
   const heading = $('detailTitle')
+  const showReadiness = detailView === 'containers' && !detailContainer
+  $('details').classList.toggle('readiness', showReadiness)
   heading.textContent = t('资源详情','Resource details')
-  if (kind === 'pods' && detailEventsOnly) {
+  if (showReadiness) {
+    heading.replaceChildren(icon('cube'), t('容器列表','Containers'))
+    root.append(...readinessTable(row))
+  } else if (detailView === 'events') {
     heading.textContent = t('Pod 事件','Pod events')
     const back = el('button', t('‹ 查看 Pod 详情','‹ View pod details'), 'detail-back')
     back.type = 'button'
@@ -427,26 +466,23 @@ function renderDetails() {
   $('facts').replaceChildren(root)
 }
 
-function details(row, { events = false } = {}) {
+function details(row, view = 'overview') {
   const dialog = $('details')
   const same = dialog.open && detailRow === row
-  const previousScroll = same && !events ? $('facts').scrollTop : 0
+  const previousScroll = same ? $('facts').scrollTop : 0
   if (!same) {
     detailRow = row
     detailContainer = ''
-    detailEventsOnly = events
+    detailView = view
     overviewScroll = 0
     detailEventsToken++
     detailEvents = kind === 'pods' && !row.uid
       ? { state: 'error', items: [], message: 'Pod 标识无效。' } : null
-  } else if (events) {
-    detailContainer = ''
-    detailEventsOnly = true
   }
   renderDetails()
   if (!dialog.open) dialog.showModal()
   $('facts').scrollTop = previousScroll
-  if (!same && kind === 'pods' && detailEventsOnly && row.uid) loadEvents(row)
+  if (!same && detailView === 'events' && row.uid) loadEvents(row)
 }
 
 $('dismiss').onclick = () => $('details').close()
@@ -454,7 +490,8 @@ $('details').addEventListener('close', () => {
   if (!$('details').open) {
     detailRow = null
     detailContainer = ''
-    detailEventsOnly = false
+    detailView = 'overview'
+    $('facts').replaceChildren()
     detailEvents = null
     detailEventsToken++
     overviewScroll = 0
@@ -645,7 +682,7 @@ function beginColumnResize(event, key) {
 }
 
 function renderHeader(cols) {
-  const group = document.querySelector('colgroup')
+  const group = table.querySelector('colgroup')
   const header = el('tr')
   group.replaceChildren()
   // Horizontal cell padding from the table stylesheet (15+10 for the name).
@@ -700,7 +737,7 @@ function renderHeader(cols) {
     group.append(col)
     header.append(th)
   }
-  document.querySelector('thead').replaceChildren(header)
+  table.tHead.replaceChildren(header)
   applyColumnWidths(columnLayout.widths)
 }
 
@@ -714,13 +751,22 @@ function cell(row,key) {
       break
     }
     case 'status': td.append(state(row)); break
-    case 'ready': td.textContent = row.ready + '/' + row.total; break
+    case 'ready': {
+      const count = row.ready + '/' + row.total
+      if (row.total > 1 && row.containers?.length) {
+        const button = action(count, () => details(row, 'containers'), 'ready-link')
+        button.title = t('查看容器列表','View containers')
+        button.setAttribute('aria-label', row.name + ' · ' + button.title + ' · ' + count)
+        td.append(button)
+      } else td.textContent = count
+      break
+    }
     case 'created': td.textContent = age(row.created); break
     case '':
       if (kind === 'pods') {
         const actions = el('div', '', 'pod-actions')
         actions.append(
-          action(t('事件','Events'), () => details(row, { events: true }), 'events', 'events'),
+          action(t('事件','Events'), () => details(row, 'events'), 'events', 'events'),
           action(t('日志','Logs'), () => showLogs(row), 'logs', 'logs'))
         td.append(actions)
       }
@@ -733,7 +779,7 @@ function cell(row,key) {
     default: td.textContent = row[key] || row[key] === 0 ? row[key] : '—'
   }
   if (key === 'restarts' && row.restarts >= 3) td.className = 'restarted'
-  if (key === 'ready' && row.ready !== row.total && tone(row.status) !== 'neutral') td.className = 'not-ready'
+  if (key === 'ready' && notReady(row)) td.className = 'not-ready'
   if (key) td.title = key === 'created' ? new Date(row.created).toLocaleString(language()) : td.textContent
   return td
 }
@@ -1016,6 +1062,14 @@ export function display(data, message = '') {
   contentWidths = measureContentWidths(rows)
   searchFields = rows.map(indexRow)
   attachMetrics()
+  if ($('details').open && detailView === 'containers') {
+    // Never silently switch an open list to a replacement Pod with the same name.
+    const current = rows.find(row => row.uid && row.uid === detailRow.uid)
+    if (current) {
+      detailRow = current
+      details(current)
+    } else $('details').close()
+  }
   statuses()
   filter()
 }
