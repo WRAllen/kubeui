@@ -526,8 +526,13 @@ module.exports = async win => {
     [['1.01Ti', '1059734Mi'], ['366.58Gi', '375380Mi']]);
   await wait(`!!$('#grid td[title="1435114Mi"]') && all('.ready-table td:nth-child(6)').every(td => td.scrollWidth <= td.clientWidth)`);
   await click('.ready-name');
-  await wait(`$('#facts dd[title="1059734Mi"]')?.textContent === '1.01Ti'`);
+  await wait(`all('#facts dd').some(dd => dd.textContent === '1.01Ti (1059734Mi)' && !dd.title)`);
   await click('#facts .detail-back');
+  await click('#dismiss');
+  await click('#grid button.name');
+  await wait(`all('#facts dd').some(dd => dd.textContent === '1.37Ti (1435114Mi)' && !dd.title)`);
+  await click('#dismiss');
+  await click('#grid .ready-link');
   await run("import('./resources.js').then(({setMetrics}) => setMetrics(null))");
   await wait(`$('.ready-table tbody td:nth-child(6)').title === '—'`);
   await refreshPod('replacement', true);

@@ -86,10 +86,9 @@ function formatTime(value) {
 
 function fieldList(fields) {
   const list = el('dl')
-  for (const [label, value, copyable, title] of fields) {
+  for (const [label, value, copyable] of fields) {
     if (value == null || value === '') continue
     const dd = el('dd', String(value))
-    if (title) dd.title = title
     if (copyable) {
       const btn = action('', () => copy(value), 'plain', 'copy')
       btn.title = t('复制' + label, 'Copy ' + (label === 'IP' ? label : label.toLowerCase()))
@@ -117,12 +116,22 @@ function usageWithPercent(value, percent) {
   return percent == null ? value : `${value} (${percent}%)`
 }
 
-function memoryTitle(row) {
+function exactMemory(row) {
   if (row.memUsageRaw) return row.memUsageRaw
   // Pod totals are computed from individual containers, before rounding.
   const bytes = row.memUsageBytes
   if (!Number.isFinite(bytes) || bytes === 0) return row.memUsage
   return bytes % (1024 ** 2) === 0 ? bytes / (1024 ** 2) + 'Mi' : bytes + 'B'
+}
+
+function memoryDetail(row) {
+  const value = row.memUsage
+  if (!value) return ''
+  const raw = exactMemory(row)
+  const extra = []
+  if (raw && raw !== value) extra.push(raw)
+  if (row.memoryPercent != null) extra.push(row.memoryPercent + '%')
+  return extra.length ? `${value} (${extra.join(', ')})` : value
 }
 
 function baseFields(row) {
@@ -149,15 +158,10 @@ function baseFields(row) {
     [t('可分配 Pods','Allocatable Pods'), row.allocatablePods],
     [t('Pod 容量','Pod capacity'), row.capacityPods],
   ]
-  if (kind === 'pods') {
-    fields.push(
-      [t('CPU 用量','CPU usage'), row.cpuUsage],
-      [t('内存用量','Memory usage'), row.memUsage, false, memoryTitle(row)],
-    )
-  } else if (kind === 'nodes') {
+  if (kind === 'pods' || kind === 'nodes') {
     fields.push(
       [t('CPU 用量','CPU usage'), usageWithPercent(row.cpuUsage, row.cpuPercent)],
-      [t('内存用量','Memory usage'), usageWithPercent(row.memUsage, row.memoryPercent), false, memoryTitle(row)],
+      [t('内存用量','Memory usage'), memoryDetail(row)],
     )
   }
   fields.push([t('创建于','Created'), row.created && new Date(row.created).toLocaleString(language())])
@@ -242,7 +246,7 @@ function containerFields(container) {
     [t('重启次数','Restarts'), container.restarts],
     [t('重启策略','Restart policy'), container.restartPolicy],
     [t('CPU 用量','CPU usage'), container.cpuUsage],
-    [t('内存用量','Memory usage'), container.memUsage, false, memoryTitle(container)],
+    [t('内存用量','Memory usage'), memoryDetail(container)],
     [t('CPU 请求','CPU request'), container.requests?.cpu],
     [t('CPU 限制','CPU limit'), container.limits?.cpu],
     [t('内存请求','Memory request'), container.requests?.memory],
@@ -790,7 +794,7 @@ function cell(row,key) {
   if (key === 'restarts' && row.restarts >= 3) td.className = 'restarted'
   if (key === 'ready' && notReady(row)) td.className = 'not-ready'
   if (key === 'created') td.title = new Date(row.created).toLocaleString(language())
-  else if (key === 'memUsage') td.title = memoryTitle(row) || td.textContent
+  else if (key === 'memUsage') td.title = exactMemory(row) || td.textContent
   else if (key) td.title = td.textContent
   return td
 }
